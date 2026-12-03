@@ -89,7 +89,8 @@ router.get('/', requireAuth, requireAdmin, asyncRoute(async (req, res) => {
     filter.$and = [clause];
   }
   const [orders, total] = await Promise.all([Order.find(filter).sort({ createdAt: -1, _id: -1 }).skip(skip).limit(limit), Order.countDocuments(filter)]);
-  res.json({ orders: orders.map(order => publicRequest(order, true)), pagination: { currentPage: page, totalPages: Math.ceil(total / limit), totalOrders: total }, automaticWhatsApp: req.app.locals.notifications.configured });
+  res.json({ orders: orders.map(order => publicRequest(order, true)), pagination: { currentPage: page, totalPages: Math.ceil(total / limit), totalOrders: total },
+    automaticWhatsApp: req.app.locals.notifications.configured, whatsAppSetupRequired: req.app.locals.notifications.setupRequired });
 }));
 router.get('/number/:reference', requireAuth, requireAdmin, asyncRoute(async (req, res) => {
   const order = await Order.findOne({ orderNumber: text(req.params.reference, 'reference', 100) });

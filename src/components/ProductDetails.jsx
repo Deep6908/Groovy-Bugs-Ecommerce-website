@@ -1,12 +1,12 @@
-﻿import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, ImagePlus } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, ArrowRight, ImagePlus, PackageOpen, RefreshCw } from 'lucide-react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAccount } from '../context/AccountContext';
 import { useCart } from '../context/CartContext';
 import { errorMessage, getGuestSession, productAPI, referenceAPI } from '../services/api';
 import { canCustomize, catalogPath, catalogTitle, choicePrice, itemPrice, optionLabel, resolveVariantChoices } from '../services/catalogDisplay';
 import { catalogTypes, posterTypes } from '../../shared/catalogTypes';
-import { useCatalog } from './Storefront';
+import { useCatalog, useCatalogRefresh } from './Storefront';
 import PolicyVideo from './PolicyVideo';
 import LoadingStatus, { VinylLoading } from './GrooveBug';
 import { FormSkeleton, ProductSkeleton } from './LoadingSkeletons';
@@ -68,7 +68,7 @@ function References({ files, setFiles, saved, setSaved, busy }) {
   {files.map((file, index) => <div className="gb-file" key={index}><span>{file.name}</span><button type="button" disabled={busy} onClick={() => setFiles(files.filter((_, i) => i !== index))}>Remove</button></div>)}</div>;
 }
 
-export function ProductConfigurator({ product: initialProduct, startCustom = false, onCustom, editItem, focusBrief = true, gallery }) {
+export function ProductConfigurator({ product: initialProduct, startCustom = false, onCustom, editItem, focusBrief = true, gallery, checkStock, checkingStock, stockError }) {
   const account = useAccount();
   const cart = useCart();
   const navigate = useNavigate();
@@ -101,6 +101,9 @@ export function ProductConfigurator({ product: initialProduct, startCustom = fal
   const needChoice = variants.length > 0 && !variant;
   const legacySizes = product.sizes?.length ? product.sizes.map(option => option.size) : product.category === 'Tees' ? ['S', 'M', 'L', 'XL', 'XXL'] : product.category === 'Posters' ? ['A5', 'A4', 'A3'] : [];
   const custom = (startCustom || product.designKind === 'custom-base') && canCustomize(product);
+  const outOfStock = !product.inStock && !product.upcoming;
+  const orderingUnavailable = product.upcoming || outOfStock || (startCustom && !custom);
+  const availablePoster = posterFormats.find(format => format.inStock && !format.upcoming && (!startCustom || canCustomize(format)));
   const restricted = product.productType === 'large-poster' || product.deliveryRule === 'kolkata';
   const legacyPrice = product.sizes?.find(choice => choice.size === size)?.price;
   const legacyPriceKnown = fit !== 'Oversized Fit' && (!size || Number.isFinite(legacyPrice));
@@ -114,7 +117,7 @@ export function ProductConfigurator({ product: initialProduct, startCustom = fal
 
   async function add(event) {
     event.preventDefault();
-    if (activeUpload.current || cart.loading || needChoice) return;
+    if (activeUpload.current || cart.loading || needChoice || orderingUnavailable || checkingStock) return;
     setError('');
     if (custom && !customization.trim() && !printText.trim() && !files.length && !savedReferences.length) {
       setError('Describe your idea, enter the text to print or add a reference image.'); return;
@@ -158,7 +161,6 @@ export function ProductConfigurator({ product: initialProduct, startCustom = fal
       if (!controller.signal.aborted) { setUpload(null); setBusy(false); }
     }
   }
-  const orderingUnavailable = product.upcoming || !product.inStock || (startCustom && !custom);
   return <div className="gb-config">
     <div className="gb-config-price"><p className="gb-price" aria-live={choosePoster ? 'polite' : undefined}>{product.upcoming ? 'Estimated · ' : ''}{itemPrice(price)}</p>
       {gallery && !orderingUnavailable && !custom && <button type="button" className="gb-text-link gb-option-shortcut" aria-label="Choose options" onClick={() => { selectionPanel.current?.focus({ preventScroll: true }); selectionPanel.current?.scrollIntoView({ block: 'start' }); }}>Options <ArrowRight size={15} aria-hidden="true" /></button>}
@@ -169,14 +171,24 @@ export function ProductConfigurator({ product: initialProduct, startCustom = fal
     {custom && <p className="gb-muted">We’ll review your design and confirm the final quote.</p>}
     {choosePoster && <fieldset className="gb-option-group" disabled={busy}><legend>Poster size</legend><div className="gb-option-list gb-poster-formats">
       {posterFormats.map(format => <label key={format._id}>
-        <input type="radio" name="poster-format" checked={format._id === product._id} disabled={!format.inStock || format.upcoming || (startCustom && !canCustomize(format))}
+        <input type="radio" name="poster-format" checked={format._id === product._id}
           onChange={() => { setPosterId(format._id); setSelections({}); setCombination(''); setError(''); }} />
-        <span><strong>{posterSize(format)}</strong><small>{posterDelivery(format)}</small></span>
+        <span><strong>{posterSize(format)}</strong><small>{posterDelivery(format)}</small>
+          {!format.inStock && <small className="gb-format-stock">{format.upcoming ? 'Coming soon' : 'Out of stock'}</small>}
+        </span>
       </label>)}
     </div></fieldset>}
     {restricted && (choosePoster ? <details className="gb-product-notes"><summary>Why Kolkata delivery only?</summary><PolicyVideo topic="kolkata" /></details> : <aside className="gb-callout"><strong>Kolkata delivery only</strong><PolicyVideo topic="kolkata" /></aside>)}
     {product.productType === 'badge' && <aside className="gb-callout"><strong>Released designs only</strong><PolicyVideo topic="badges" /></aside>}
-    {orderingUnavailable ? <p className="gb-callout">{product.upcoming ? 'Coming soon. Requests are currently closed.' : 'This selection is unavailable.'}</p> :
+    {stockError && <p className="gb-error" role="alert">{stockError}</p>}
+    {outOfStock ? <section className="gb-stock-panel" aria-labelledby="stock-heading">
+      <header><PackageOpen size={20} aria-hidden="true" /><h2 id="stock-heading">Out of stock</h2></header>
+      <p>{choosePoster ? 'We’re working to restock this size.' : 'We’re working to bring this item back.'} {availablePoster && `${posterSize(availablePoster)} is available now.`}</p>
+      <div className="gb-stock-actions">
+        {checkStock && <button type="button" className="gb-button gb-outline" disabled={checkingStock} onClick={checkStock}><RefreshCw size={16} aria-hidden="true" />{checkingStock ? 'Checking stock…' : 'Check stock again'}</button>}
+        <Link className="gb-text-link" to={posterTypes.includes(product.productType) ? '/posters' : '/shop'}>Browse more designs <ArrowRight size={16} aria-hidden="true" /></Link>
+      </div>
+    </section> : orderingUnavailable ? <p className="gb-callout">{product.upcoming ? 'Coming soon. Requests are currently closed.' : 'This selection is unavailable for customization.'}</p> :
     <form onSubmit={add} className="gb-product-form">
       <fieldset disabled={busy}>
         {!choosePoster && optionLabel(fixed) && <p className="gb-muted gb-fixed-options">{optionLabel(fixed)}</p>}
@@ -204,7 +216,7 @@ export function ProductConfigurator({ product: initialProduct, startCustom = fal
       {upload && <div><LoadingStatus>{upload.label}</LoadingStatus><progress className="gb-upload-progress" aria-label="Reference transfer" max={1} value={upload.fraction} /></div>}
       {needChoice && <p id="gb-selection-needed" className="gb-muted">{pending ? `Choose ${groups.find(group => !group.value).label.toLowerCase()} to continue.` : 'Choose an available combination to continue.'}</p>}
       {cart.loading && !cart.error && <p className="gb-muted" role="status">Getting your request cart ready…</p>}
-      <div className="gb-actions gb-selection-actions"><button type="submit" className="gb-button" aria-describedby={needChoice ? 'gb-selection-needed' : undefined} disabled={busy || cart.loading || needChoice}>{upload ? 'Uploading…' : busy ? 'Saving selection…' : editItem ? 'Save changes' : custom ? 'Continue to request' : 'Add to request'} <ArrowRight size={17} aria-hidden="true" /></button>
+      <div className="gb-actions gb-selection-actions"><button type="submit" className="gb-button" aria-describedby={needChoice ? 'gb-selection-needed' : undefined} disabled={busy || cart.loading || needChoice || checkingStock}>{upload ? 'Uploading…' : busy ? 'Saving selection…' : editItem ? 'Save changes' : custom ? 'Continue to request' : 'Add to request'} <ArrowRight size={17} aria-hidden="true" /></button>
         {canCustomize(product) && !custom && onCustom && <button type="button" className="gb-button gb-outline" onClick={onCustom}>Customize this design</button>}</div>
     </form>}
     <details className="gb-product-notes"><summary>Product and ordering details</summary>
@@ -223,14 +235,20 @@ export default function ProductDetails() {
   const location = useLocation();
   const cart = useCart();
   const { identity } = useAccount();
-  const [attempt, setAttempt] = useState(0);
+  const [attempt, checkStock] = useCatalogRefresh();
   const [state, setState] = useState({});
   const [editSnapshot, setEditSnapshot] = useState(null);
   useEffect(() => {
     const controller = new AbortController();
-    setState({ id, loading: true });
+    setState(previous => previous.id === id && previous.product ? { id, product: previous.product, checkingStock: true } : { id, loading: true });
     productAPI.getById(id, controller.signal).then(product => { if (!controller.signal.aborted) setState({ id, product }); })
-      .catch(error => { if (!controller.signal.aborted) setState({ id, error: errorMessage(error), missing: error.response?.status === 404 }); });
+      .catch(error => {
+        if (controller.signal.aborted) return;
+        const missing = error.response?.status === 404;
+        setState(previous => previous.id === id && previous.product && !missing
+          ? { id, product: previous.product, stockError: 'Stock could not be refreshed. Please try again.' }
+          : { id, error: errorMessage(error), missing });
+      });
     return () => controller.abort();
   }, [id, attempt]);
   const editing = typeof location.state?.editSelection === 'string';
@@ -245,12 +263,13 @@ export default function ProductDetails() {
   const browsePath = typeof returnTo === 'string' && returnTo.startsWith('/') && !returnTo.startsWith('//') ? returnTo : '/shop';
   return <main id="main-content" tabIndex={-1} className="gb-wrap gb-section gb-product-page">
     <Link to={editing ? '/cart' : browsePath} state={editing ? undefined : { showResult: location.state?.resultId, browseKey: location.state?.browseKey }} className="gb-text-link"><ArrowLeft size={16} aria-hidden="true" /> {editing ? 'Back to request' : 'Back to designs'}</Link>
-    {(state.id !== id || state.loading) ? <ProductSkeleton /> : state.error ? <div className="gb-empty" role="alert">{state.missing ? 'This product is unavailable.' : state.error}{!state.missing && <button className="gb-text-link" onClick={() => setAttempt(value => value + 1)}>Retry product</button>}</div> :
+    {(state.id !== id || state.loading) ? <ProductSkeleton /> : state.error ? <div className="gb-empty" role="alert">{state.missing ? 'This product is unavailable.' : state.error}{!state.missing && <button className="gb-text-link" onClick={checkStock}>Retry product</button>}</div> :
       <div className="gb-product-layout gb-product-ready">
         <header className="gb-product-title"><p className="gb-kicker">{editing ? 'Edit request selection' : state.product.posterFormats?.length > 1 ? 'Posters' : catalogTypes[state.product.productType]?.[1] || state.product.category}</p><h1>{catalogTitle(state.product)}</h1></header>
         {editing && !editItem ? <><ProductGallery product={state.product} key={id} /><div className="gb-selection-state">{(liveItem || cart.loading) && !cart.error ? <LoadingStatus>Loading your selection…</LoadingStatus> :
           <div className="gb-empty" role="alert">{cart.error || 'This selection is no longer in your request cart.'}</div>}</div></> :
           <ProductConfigurator key={id + ':' + identity + ':' + (editItem?.cartId || '')} product={state.product} startCustom={custom} editItem={editItem}
+            checkStock={checkStock} checkingStock={state.checkingStock} stockError={state.stockError}
             gallery={<ProductGallery product={state.product} key={id} />}
             onCustom={editing ? undefined : () => setQuery({ customize: 'true' }, { state: location.state })} />}
         <div className="gb-product-summary">{state.product.designKind === 'showcase' && <p className="gb-muted">An example of our previous work.</p>}

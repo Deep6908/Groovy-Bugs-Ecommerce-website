@@ -10,7 +10,7 @@ export function configurationErrors() {
   if (process.env.FRONTEND_URL && process.env.FRONTEND_URL.split(',').some(value => {
     try { const u = new URL(value); return !['http:', 'https:'].includes(u.protocol) || u.origin !== value; } catch { return true; }
   })) missing.push('FRONTEND_URL (origins only)');
-  if (process.env.WHATSAPP_TRANSPORT && process.env.WHATSAPP_TRANSPORT !== 'unconfigured') missing.push('WHATSAPP_TRANSPORT (provider not implemented)');
+  if (process.env.WHATSAPP_TRANSPORT && !['unconfigured', 'meta'].includes(process.env.WHATSAPP_TRANSPORT)) missing.push('WHATSAPP_TRANSPORT (use unconfigured or meta)');
   return missing;
 }
 let connecting;

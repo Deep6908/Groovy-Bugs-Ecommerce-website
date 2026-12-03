@@ -33,7 +33,12 @@ function Content() {
   return <div className="gb-store">
     <ToastContainer position="top-right" theme="dark" />
     {!authPage && !adminPage && <Navbar key={pathname} cartCount={cart.reduce((n, i) => n + i.quantity, 0)} />}
-    {adminPage && <nav className="gb-staff-nav" aria-label="Staff navigation"><Link to="/">Groovy Bugz store</Link>{account.user?.role === 'admin' && <Link to="/admin/orders">Order requests</Link>}</nav>}
+    {adminPage && <nav className="gb-staff-nav" aria-label="Staff navigation">
+      <div className="gb-wrap">
+        {account.user?.role === 'admin' && <Link to="/admin/orders" className="gb-brand"><img src="/images/groovy-bugz-mark.webp" width="36" height="36" alt="" />Groovy Bugz admin</Link>}
+        <Link to="/" className="gb-text-link">Back to storefront</Link>
+      </div>
+    </nav>}
     <Routes>
       <Route path="/" element={<Home />} />
       <Route path="/shop" element={<Shop />} />
@@ -45,6 +50,7 @@ function Content() {
       <Route path="/cart" element={<CartPage />} />
       <Route path="/profile" element={<AccountRoute><UserProfile /></AccountRoute>} />
       <Route path="/order-confirmation/:orderId" element={<OrderConfirmationPage />} />
+      <Route path="/admin" element={<Navigate to="/admin/orders" replace />} />
       <Route path="/admin/orders" element={<AccountRoute admin><AdminOrdersPage /></AccountRoute>} />
       <Route path="*" element={<div className="p-20 text-center"><h1>404 — Page unavailable</h1><Link to="/">Back home</Link></div>} />
     </Routes>

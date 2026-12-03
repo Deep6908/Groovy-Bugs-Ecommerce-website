@@ -17,20 +17,31 @@ test('guest request persists, failed notification remains visible, admin transit
   await page.getByLabel('Phone with country code').fill('+919876543210');
   await page.getByRole('button', { name: 'Submit order request', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Request saved' })).toBeVisible();
-  await expect(page.getByText('Optional. Press Send in WhatsApp to share your saved request.')).toBeVisible();
+  const shareStatus = page.locator('.gb-share-request').getByRole('status');
+  await expect(shareStatus).toHaveText('Recommended for following up with our team.');
   await expect(page.getByRole('heading', { name: /Order Sent/i })).toHaveCount(0);
   const popupPromise = page.waitForEvent('popup');
   await page.getByRole('link', { name: 'Share this request on WhatsApp' }).click();
   await (await popupPromise).close();
-  await expect(page.getByRole('status').filter({ hasText: 'Press Send in WhatsApp to finish sharing.' })).toBeVisible();
+  await expect(shareStatus).toHaveText('Press Send in WhatsApp to finish sharing.');
+  await expect(page.getByText(/Press Send in WhatsApp/)).toHaveCount(1);
   const reference = await page.getByText(/^Reference:/).textContent();
   await page.getByRole('button', { name: 'Test identity admin', exact: true }).click();
-  await page.goto('/admin/orders');
+  await page.goto('/admin');
   // Identity fixture is in memory and resets on navigation; choose admin again.
   await page.getByRole('button', { name: 'Test identity admin', exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/orders$/);
   await expect(page.getByText('Synthetic browser customer', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'View request', exact: true }).click();
+  const preview = page.getByRole('button', { name: 'View request', exact: true });
+  await preview.scrollIntoViewIfNeeded();
+  const listPosition = await page.evaluate(() => scrollY);
+  await preview.click();
   const details = page.getByRole('article', { name: 'Request details' });
+  await expect(page.getByRole('dialog', { name: 'Request details' })).toBeVisible();
+  expect(await page.evaluate(() => scrollY)).toBe(listPosition);
+  await page.keyboard.press('Escape');
+  await expect(preview).toBeFocused();
+  await preview.click();
   await expect(details.getByRole('heading', { name: /Request details/ })).toBeFocused();
   await expect(details.getByText(/Browser synthetic tee/)).toBeVisible();
   await details.getByRole('button', { name: 'Set contacted', exact: true }).click();
@@ -38,7 +49,8 @@ test('guest request persists, failed notification remains visible, admin transit
   await request.post('http://127.0.0.1:5299/__test/retry-ready');
   await details.getByRole('button', { name: /Retry eligible notification/ }).click();
   await expect(details.getByText('The provider accepted the notification. Delivery is not verified.')).toBeVisible();
-  await page.getByRole('button', { name: 'Test identity customer', exact: true }).click();
+  // Simulate the identity changing outside the page while the modal has focus.
+  await page.getByText('Test identity customer', { exact: true }).dispatchEvent('click');
   await expect(page.getByText('Admin access required.', { exact: true })).toBeVisible();
   await expect(page.getByText('Synthetic browser customer', { exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Test identity guest', exact: true }).click();
@@ -91,10 +103,26 @@ test('admin populated search/filter/pagination, failed status feedback and avail
   await page.getByRole('button', { name: 'Set contacted', exact: true }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'Service unavailable' }).first()).toBeVisible();
   await expect(page.getByText('Saved', { exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Close details' }).click();
   await page.getByRole('button', { name: 'Product availability', exact: true }).click();
   await page.getByRole('button', { name: 'Set unavailable', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Allow requests', exact: true })).toBeVisible();
   expect((await (await request.get('http://127.0.0.1:5299/api/products/category/Tees')).json()).length).toBe(0);
+  await page.getByRole('button', { name: 'Test identity customer', exact: true }).click();
+  await page.getByRole('link', { name: 'Back to storefront' }).click();
+  await page.getByRole('link', { name: 'Shop', exact: true }).click();
+  const listing = page.getByRole('link', { name: /Browser synthetic tee/ });
+  await expect(listing.getByText('Out of stock', { exact: true })).toBeVisible();
+  await listing.click();
+  await expect(page.getByRole('heading', { name: 'Out of stock', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add to request' })).toHaveCount(0);
+  const restored = await request.patch(`http://127.0.0.1:5299/api/products/${productId}/stock`, {
+    headers: { Authorization: 'Bearer admin' }, data: { inStock: true },
+  });
+  expect(restored.ok()).toBe(true);
+  await page.getByRole('button', { name: 'Check stock again' }).click();
+  await expect(page.getByRole('button', { name: 'Add to request' })).toBeEnabled();
+  await expect(page.getByRole('heading', { name: 'Out of stock', exact: true })).toHaveCount(0);
 });
 test('new cart edits made while a request is saving survive durable acceptance', async ({ page }) => {
   await page.goto(`/product/${productId}`); await page.getByRole('button', { name: /Add to request/i }).click(); await page.goto('/cart');
@@ -454,6 +482,29 @@ test('poster designs appear once and selecting a size on the product page update
   await page.getByRole('button', { name: 'Clear filters' }).click();
   await expect(page.getByRole('heading', { name: '12 designs' })).toBeVisible();
   await expect(page.getByRole('link', { name: /Radiohead Collage/ })).toHaveCount(1);
+  const matching = await request.get('http://127.0.0.1:5299/api/products?category=Posters&search=Radiohead');
+  const formats = (await matching.json()).products;
+  const largeFormat = formats.find(format => format.productType === 'large-poster');
+  const smallFormat = formats.find(format => format.productType === 'a4-poster');
+  const setUnavailable = format => request.patch(`http://127.0.0.1:5299/api/products/${format._id}/stock`, {
+    headers: { Authorization: 'Bearer admin' }, data: { inStock: false },
+  });
+  expect((await setUnavailable(largeFormat)).ok()).toBe(true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/posters');
+  const poster = page.getByRole('link', { name: /Radiohead Collage/ });
+  await expect(poster.getByText('Out of stock', { exact: true })).toHaveCount(0);
+  await poster.click();
+  await page.getByRole('radio', { name: '13 × 19 in Kolkata delivery only Out of stock' }).check();
+  await expect(page.getByText('We’re working to restock this size. A4 is available now.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add to request' })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await a4.check();
+  await expect(page.getByRole('button', { name: 'Add to request' })).toBeEnabled();
+  expect((await setUnavailable(smallFormat)).ok()).toBe(true);
+  await page.goto('/posters');
+  await expect(poster).toHaveCount(1);
+  await expect(poster.getByText('Out of stock', { exact: true })).toBeVisible();
 });
 
 test('badge FAQ is explicit and a Kolkata poster request needs a local address rather than a PIN', async ({ page, request }) => {

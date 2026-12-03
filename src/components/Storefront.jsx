@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, ArrowRight, ChevronDown, PackageOpen, Instagram, Mail, Search, SlidersHorizontal, X } from 'lucide-react';
 import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router-dom';
 import { productAPI, errorMessage } from '../services/api';
@@ -21,29 +21,43 @@ const catalogQueries = { designs: { limit: 4 }, favorites: { limit: 3, placement
 const collectionPath = (category, type) => `/shop?${type ? `type=${type}` : `category=${encodeURIComponent(category)}`}`;
 const browsePositions = new Map();
 
+export function useCatalogRefresh(enabled = true) {
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => setAttempt(value => value + 1), []);
+  useEffect(() => {
+    if (!enabled) return undefined;
+    const refreshOnReturn = () => { if (!document.hidden) retry(); };
+    document.addEventListener('visibilitychange', refreshOnReturn);
+    return () => document.removeEventListener('visibilitychange', refreshOnReturn);
+  }, [enabled, retry]);
+  return [attempt, retry];
+}
+
 export function useCatalog(params, keepResults = false) {
   const key = JSON.stringify(params);
-  const [attempt, setAttempt] = useState(0);
+  const refreshOnReturn = params?.showcase === true;
+  const [attempt, retry] = useCatalogRefresh(refreshOnReturn);
   const [state, setState] = useState({});
   useEffect(() => {
     if (key === 'null') return undefined;
     const request = new AbortController();
-    setState(previous => ({ key, loading: true, data: keepResults ? previous.data : undefined }));
+    setState(previous => ({ key, loading: true, data: keepResults || (refreshOnReturn && previous.key === key) ? previous.data : undefined }));
     productAPI.getAll(JSON.parse(key), request.signal).then(data => { if (!request.signal.aborted) setState({ key, data }); })
       .catch(error => { if (!request.signal.aborted) setState({ key, error: errorMessage(error) }); });
     return () => request.abort();
-  }, [key, attempt, keepResults]);
-  return { ...(key === 'null' ? {} : state.key === key ? state : { loading: true, data: keepResults ? state.data : undefined }), retry: () => setAttempt(value => value + 1) };
+  }, [key, attempt, keepResults, refreshOnReturn]);
+  return { ...(key === 'null' ? {} : state.key === key ? state : { loading: true, data: keepResults ? state.data : undefined }), retry };
 }
 export function ProductCard({ product, priority = false, browse }) {
   const [broken, setBroken] = useState(false);
+  const outOfStock = !product.inStock && !product.upcoming;
   const rememberPosition = event => {
     if (!browse || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     if (browsePositions.size >= 30) browsePositions.delete(browsePositions.keys().next().value);
     browsePositions.set(browse.key, { resultId: product._id, offset: event.currentTarget.getBoundingClientRect().top });
   };
   return <article className="gb-product-card"><Link id={browse ? `design-${product._id}` : undefined} to={catalogPath(product)} onClick={rememberPosition} state={browse ? { returnTo: browse.path, browseKey: browse.key, resultId: product._id } : undefined}>
-    <div className="gb-product-image">{broken || !product.image ? <span>Photo unavailable</span> : <CatalogPhoto src={product.image} sizes="(max-width: 688px) calc(50vw - 22px), (max-width: 1080px) 31vw, 300px" alt={product.imageAlt || product.name} loading={priority ? 'eager' : 'lazy'} fetchPriority={priority ? 'high' : undefined} decoding="async" onError={() => setBroken(true)} />}{product.upcoming && <span className="gb-tag">Coming soon</span>}</div>
+    <div className="gb-product-image">{broken || !product.image ? <span>Photo unavailable</span> : <CatalogPhoto src={product.image} sizes="(max-width: 688px) calc(50vw - 22px), (max-width: 1080px) 31vw, 300px" alt={product.imageAlt || product.name} loading={priority ? 'eager' : 'lazy'} fetchPriority={priority ? 'high' : undefined} decoding="async" onError={() => setBroken(true)} />}{product.upcoming && <span className="gb-tag">Coming soon</span>}{outOfStock && <span className="gb-tag gb-tag-sold-out">Out of stock</span>}</div>
     <div className="gb-card-content"><span className="gb-kicker">{posterTypes.includes(product.productType) ? 'Poster' : typeNames[product.productType] || product.category}</span><h3>{catalogTitle(product)}</h3><p>{product.upcoming ? `Estimated · ${itemPrice(product)}` : itemPrice(product)}{product.productType === 'a4-poster' && ' for A4'}</p><ArrowUpRight aria-hidden="true" size={18} /></div>
   </Link></article>;
 }
@@ -66,14 +80,14 @@ function mixedOriginals(products) {
   return [0, 1, 2, 3].flatMap(index => selections.map(group => group[index]).filter(Boolean)).slice(0, 4);
 }
 export function Home() {
-  const featured = useCatalog({ ...catalogQueries.designs, featured: true, placement: 'original' });
-  const recentDesigns = useCatalog(featured.data?.products.length === 0 ? { limit: 18, placement: 'original' } : null);
+  const featured = useCatalog({ ...catalogQueries.designs, featured: true, placement: 'original', showcase: true });
+  const recentDesigns = useCatalog(featured.data?.products.length === 0 ? { limit: 18, placement: 'original', showcase: true } : null);
   const originals = featured.data?.products.length === 0 ? {
     ...recentDesigns,
     data: recentDesigns.data && { ...recentDesigns.data, products: mixedOriginals(recentDesigns.data.products) },
   } : featured;
-  const favorites = useCatalog(catalogQueries.favorites);
-  const arrivals = useCatalog(catalogQueries.arrivals);
+  const favorites = useCatalog({ ...catalogQueries.favorites, showcase: true });
+  const arrivals = useCatalog({ ...catalogQueries.arrivals, showcase: true });
   return <main id="main-content" tabIndex={-1} className="gb-home">
     <section className="gb-hero"><div className="gb-wrap gb-hero-inner">
       <div className="gb-hero-copy"><p className="gb-kicker">Independent merchandise · Kolkata</p>

@@ -85,6 +85,14 @@ npm run dev
 # The frontend will start on http://localhost:5173
 ```
 
+### Automatic WhatsApp alerts for staff
+
+In WhatsApp Manager, create a text template named `groovybugz_new_request` in English (US). Use one positional body variable for the request reference. Example body wording is “New Groovy Bugz order request {{1}} is ready for review in Admin requests.” If you add a button, use a fixed URL to your protected `/admin/orders` page. Wait for Meta to approve the template. [Meta Cloud API setup](https://developers.facebook.com/documentation/business-messaging/whatsapp/overview)
+
+In `backend/.env` locally or server environment variables on Vercel, set `WHATSAPP_TRANSPORT=meta` and the five `WHATSAPP_*` provider values in [backend/.env.example](backend/.env.example). Use the sending number’s Phone Number ID, the Graph API version shown in the Meta setup, and an access token with WhatsApp messaging permission. Set `OWNER_WHATSAPP_NUMBER` to the staff recipient with country code. If using Meta’s test number, add that staff number as a test recipient. Restart the backend or redeploy the configured environment.
+
+Submit one synthetic request in development and verify that it appears in Admin requests and that the staff phone receives the alert. Meta acceptance appears as **Accepted by provider**. Saved requests remain in the dashboard if sending fails. Staff can send individual alerts for earlier unconfigured requests from their details.
+
 ## 🤝 Contributing
 We welcome contributions! Please review our [CONTRIBUTING.md](./CONTRIBUTING.md) guide before submitting pull requests.
 
