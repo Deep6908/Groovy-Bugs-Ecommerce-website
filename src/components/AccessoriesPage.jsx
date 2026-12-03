@@ -6,21 +6,26 @@ import { productAPI } from "../services/api";
 const AccessoriesPage = () => {
   const [accessoryProducts, setAccessoryProducts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const fetchAccessories = async () => {
+      setLoading(true); setError('');
       try {
         const products = await productAPI.getByCategory("Accessories");
         setAccessoryProducts(products);
       } catch (err) {
-        console.error("Failed to fetch Accessories:", err);
+        setError('Products could not load. Please retry.');
       } finally {
         setLoading(false);
       }
     };
 
     fetchAccessories();
-  }, []);
+  }, [attempt]);
+
+  if (error) return <div className="text-white p-12" role="alert">{error} <button onClick={() => setAttempt(n => n + 1)}>Retry catalog</button></div>;
 
   if (loading) {
     return (

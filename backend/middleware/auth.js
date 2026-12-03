@@ -1,82 +1,68 @@
-import { verifyToken } from '@clerk/backend';
+import { createClerkClient, verifyToken } from '@clerk/backend';
 import User from '../models/User.js';
+import { asyncRoute, fail } from '../lib/validation.js';
 
-/**
- * Middleware to verify Clerk session token and attach local DB user to request.
- * Uses @clerk/backend's verifyToken directly instead of clerkMiddleware + getAuth
- * for transparent error handling.
- */
-export const requireAuth = async (req, res, next) => {
-  try {
-    // Extract Bearer token from Authorization header
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      return res.status(401).json({ message: 'Authentication required: no Bearer token' });
-    }
-
-    const token = authHeader.replace('Bearer ', '');
-
-    // Verify the token directly using Clerk's backend SDK
-    let payload;
-    try {
-      payload = await verifyToken(token, {
-        secretKey: process.env.CLERK_SECRET_KEY,
-        publishableKey: process.env.CLERK_PUBLISHABLE_KEY,
-      });
-    } catch (verifyError) {
-      console.error('Clerk token verification failed:', verifyError.message);
-      return res.status(401).json({ 
-        message: 'Invalid or expired token',
-        detail: process.env.NODE_ENV === 'development' ? verifyError.message : undefined
-      });
-    }
-
-    const clerkId = payload.sub; // Clerk puts userId in the 'sub' claim
-    if (!clerkId) {
-      return res.status(401).json({ message: 'Token verified but no user ID found' });
-    }
-
-    // Look up user in our MongoDB
-    const user = await User.findOne({ clerkId }).select('-password');
-    if (!user) {
-      return res.status(401).json({ message: 'User not found in database', clerkId });
-    }
-
-    if (!user.isActive) {
-      return res.status(403).json({ message: 'Account is deactivated' });
-    }
-
-    req.user = user;
+async function bounded(task) {
+  let timer;
+  try { return await Promise.race([task, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Identity unavailable')), 8000); })]); }
+  finally { clearTimeout(timer); }
+}
+// Only tests inject identity adapters. No environment switch or special token can bypass authentication.
+export function createAuth({ verify = async token => {
+  const payload = await bounded(verifyToken(token, {
+    secretKey: process.env.CLERK_SECRET_KEY,
+    authorizedParties: (process.env.FRONTEND_URL || '').split(',').filter(Boolean),
+  }));
+  if (!payload.sid || !payload.sub) throw new Error('Session required');
+  return payload;
+}, getIdentity = async subject => bounded(createClerkClient({ secretKey: process.env.CLERK_SECRET_KEY }).users.getUser(subject)) } = {}) {
+  const identity = asyncRoute(async (req, res, next) => {
+    const header = req.headers.authorization;
+    if (!header || !/^Bearer \S+$/u.test(header)) fail('Authentication required', 401);
+    try { req.identity = await verify(header.slice(7)); } catch { fail('Invalid or expired session', 401); }
+    if (typeof req.identity?.sub !== 'string' || !req.identity.sub) fail('Invalid session', 401);
     next();
-  } catch (error) {
-    console.error('Auth middleware error:', error);
-    return res.status(500).json({ message: 'Authentication error' });
-  }
-};
-
-/**
- * Middleware to verify the authenticated user has admin role.
- * Must be used AFTER requireAuth middleware.
- */
-export const requireAdmin = (req, res, next) => {
-  if (!req.user || req.user.role !== 'admin') {
-    return res.status(403).json({ message: 'Admin access required' });
-  }
-  next();
-};
-
-/**
- * Middleware to verify the authenticated user's clerkId matches the
- * userId route parameter. Prevents users from accessing other users' data.
- * Must be used AFTER requireAuth middleware.
- */
-export const requireOwnership = (req, res, next) => {
-  const { userId } = req.params;
-  if (!req.user) {
-    return res.status(401).json({ message: 'Authentication required' });
-  }
-  if (req.user.clerkId !== userId && req.user.role !== 'admin') {
-    return res.status(403).json({ message: 'Access denied: you can only access your own data' });
-  }
-  next();
-};
+  });
+  const localUser = asyncRoute(async (req, res, next) => {
+    const user = await User.findOne({ clerkId: req.identity.sub }).select('-password');
+    if (!user) fail('Complete account synchronization first', 401);
+    if (!user.isActive) fail('Account is deactivated', 403);
+    req.user = user; next();
+  });
+  const optional = asyncRoute(async (req, res, next) => {
+    if (!req.headers.authorization) return next();
+    await new Promise((resolve, reject) => identity(req, res, error => error ? reject(error) : resolve()));
+    await new Promise((resolve, reject) => localUser(req, res, error => error ? reject(error) : resolve()));
+    next();
+  });
+  const provision = async subject => {
+    if (!await User.collection.indexExists('clerkId_1') || !await User.collection.indexExists('email_1')) fail('Account storage is not ready', 503);
+    let user = await User.findOne({ clerkId: subject }).select('-password');
+    if (user) { if (!user.isActive) fail('Account is deactivated', 403); return user; }
+    let provider;
+    try { provider = await getIdentity(subject); } catch { fail('Identity service unavailable', 503); }
+    if (provider.id !== subject) fail('Identity mismatch', 401);
+    const primary = provider.emailAddresses?.find(entry => entry.id === provider.primaryEmailAddressId && entry.verification?.status === 'verified');
+    if (!primary?.emailAddress) fail('A verified primary email is required', 422);
+    try {
+      user = await User.findOneAndUpdate({ clerkId: subject }, { $setOnInsert: {
+        clerkId: subject, email: primary.emailAddress.toLowerCase(),
+        firstName: provider.firstName?.trim().slice(0, 100) || 'Customer', lastName: provider.lastName?.trim().slice(0, 100) || '', role: 'customer', isActive: true,
+      } }, { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true }).select('-password');
+    } catch (error) {
+      if (error.code !== 11000) throw error;
+      user = await User.findOne({ clerkId: subject }).select('-password');
+      if (!user) fail('Identity conflict: contact support; accounts were not linked', 409);
+    }
+    if (!user.isActive) fail('Account is deactivated', 403);
+    return user;
+  };
+  return { identity, localUser, optional, provision };
+}
+const auth = createAuth();
+export const requireIdentity = (req, res, next) => (req.app.locals.auth || auth).identity(req, res, next);
+const requireLocalUser = (req, res, next) => (req.app.locals.auth || auth).localUser(req, res, next);
+export const requireAuth = [requireIdentity, requireLocalUser];
+export const optionalAuth = (req, res, next) => (req.app.locals.auth || auth).optional(req, res, next);
+export const requireAdmin = (req, res, next) => req.user?.role === 'admin' ? next() : res.status(403).json({ message: 'Admin access required' });
+export const requireOwnership = (req, res, next) => req.user && (req.user.clerkId === req.params.userId || req.user.role === 'admin') ? next() : res.status(403).json({ message: 'Access denied' });

@@ -14,7 +14,7 @@ const ProductSlider = () => {
                 const fetchedProducts = await productAPI.getFeatured();
                 setProducts(fetchedProducts);
             } catch (err) {
-                console.error("Failed to fetch featured products:", err);
+
                 setError("Failed to load featured products. Please try again."); // Set error state
             } finally {
                 setLoading(false);

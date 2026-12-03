@@ -1,254 +1,154 @@
 import express from 'express';
-import { body, param, query, validationResult } from 'express-validator';
 import Product from '../models/Product.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
-
+import { fields, text, objectId, pageQuery, literalRegex, fail, asyncRoute } from '../lib/validation.js';
+import { publicAvailability } from '../services/requestContract.js';
+import { catalogTypes, optionKeys, publicCatalog, requiresOptions } from '../services/catalog.js';
+import { posterTypes, publicProductType, toteTypes } from '../../shared/catalogTypes.js';
 const router = express.Router();
-
-// Validation middleware
-const handleValidationErrors = (req, res, next) => {
-  const errors = validationResult(req);
-  if (!errors.isEmpty()) {
-    return res.status(400).json({ 
-      message: 'Validation failed', 
-      errors: errors.array() 
+const categories = ['Posters', 'Tees', 'Tote Bags', 'Accessories', 'Pouch Bags', 'Crop Tops'];
+const mutationFields = ['name', 'description', 'price', 'priceType', 'category', 'image', 'featured', 'inStock', 'isActive', 'upcoming', 'customizable', 'sizes'];
+function productInput(body, partial) {
+  fields(body, mutationFields);
+  const value = {};
+  for (const key of ['name', 'description', 'category', 'image']) if (!partial || key in body) value[key] = text(body[key], key, key === 'description' ? 1000 : 200);
+  if (value.category && !categories.includes(value.category)) fail('Invalid category');
+  if (value.image && (!/^\/images\/[\w./ -]+$/u.test(value.image) || value.image.includes('..'))) fail('Use a public catalog image path');
+  if (!partial || 'price' in body) { if (typeof body.price !== 'number' || !Number.isFinite(body.price) || body.price < 0 || body.price > 1000000) fail('Invalid price'); value.price = body.price; }
+  if ('priceType' in body) { if (!['starting', 'fixed'].includes(body.priceType)) fail('Invalid price type'); value.priceType = body.priceType; }
+  for (const key of ['featured', 'inStock', 'isActive', 'upcoming', 'customizable']) if (key in body) {
+    if (typeof body[key] !== 'boolean') fail(`Invalid ${key}`); value[key] = body[key];
+  }
+  if ('sizes' in body) {
+    if (!Array.isArray(body.sizes) || body.sizes.length > 20) fail('Invalid sizes');
+    const seen = new Set(); value.sizes = body.sizes.map(entry => {
+      fields(entry, ['size', 'price']); const size = text(entry.size, 'size', 40);
+      if (seen.has(size)) fail('Duplicate size'); seen.add(size);
+      if (typeof entry.price !== 'number' || !Number.isFinite(entry.price) || entry.price < 0 || entry.price > 1000000) fail('Invalid variant price');
+      return { size, price: entry.price };
     });
   }
-  next();
-};
-
-// GET /api/products - Get all products with filtering, sorting, and pagination
-router.get('/', [
-  query('page').optional().isInt({ min: 1 }).withMessage('Page must be a positive integer'),
-  query('limit').optional().isInt({ min: 1, max: 100 }).withMessage('Limit must be between 1 and 100'),
-  query('category').optional().isString().trim().escape(),
-  query('featured').optional().isBoolean(),
-  query('minPrice').optional().isFloat({ min: 0 }),
-  query('maxPrice').optional().isFloat({ min: 0 }),
-  query('sort').optional().isIn(['name', 'price', 'createdAt', 'rating']).escape(),
-  query('order').optional().isIn(['asc', 'desc']).escape(),
-  query('search').optional().isString().trim().escape()
-], handleValidationErrors, async (req, res) => {
-  try {
-    const {
-      page = 1,
-      limit = 20,
-      category,
-      featured,
-      minPrice,
-      maxPrice,
-      sort = 'createdAt',
-      order = 'desc',
-      search
-    } = req.query;
-
-    // Build filter object
-    const filter = { inStock: true };
-    
-    if (category) {
-      filter.category = new RegExp(category, 'i');
-    }
-    
-    if (featured !== undefined) {
-      filter.featured = featured === 'true';
-    }
-    
-    if (minPrice || maxPrice) {
-      filter.price = {};
-      if (minPrice) filter.price.$gte = parseFloat(minPrice);
-      if (maxPrice) filter.price.$lte = parseFloat(maxPrice);
-    }
-    
-    if (search) {
-      filter.$text = { $search: search };
-    }
-
-    // Build sort object
-    const sortObj = {};
-    sortObj[sort] = order === 'asc' ? 1 : -1;
-
-    // Execute query with pagination
-    const skip = (parseInt(page) - 1) * parseInt(limit);
-    
-    const [products, total] = await Promise.all([
-      Product.find(filter)
-        .sort(sortObj)
-        .skip(skip)
-        .limit(parseInt(limit))
-        .select('-reviews'),
-      Product.countDocuments(filter)
+  if (!Object.keys(value).length) fail('No product changes supplied');
+  return value;
+}
+const browseOnly = { designKind: { $ne: 'custom-base' } };
+const posterBrowsePlacements = new Set(['designs', 'original', 'favorites', 'new']);
+function catalogScope({ category, type }) {
+  const filter = {};
+  if (category) {
+    const name = text(category, 'category', 40);
+    if (name !== 'Apparel' && !categories.includes(name)) fail('Invalid category');
+    filter.category = name === 'Apparel' ? { $in: ['Tees', 'Crop Tops'] } : name;
+  }
+  if (type) {
+    if (!Object.hasOwn(catalogTypes, type)) fail('Invalid product type');
+    filter.productType = publicProductType(type) === 'tote' ? { $in: toteTypes } : type;
+  }
+  return filter;
+}
+router.get('/', asyncRoute(async (req, res) => {
+  const { page, limit, skip } = pageQuery(req.query, ['category', 'featured', 'search', 'sort', 'order', 'minPrice', 'maxPrice', 'type', 'tag', 'customizable', 'color', 'fabric', 'gsm', 'quality', 'showcase', 'placement', 'groupPosterDesigns']);
+  const filter = { ...(req.query.showcase === 'true' ? publicCatalog : publicAvailability), ...catalogScope(req.query) };
+  if (req.query.featured) { if (!['true', 'false'].includes(req.query.featured)) fail('Invalid featured'); filter.featured = req.query.featured === 'true'; }
+  if (req.query.search) {
+    const search = literalRegex(text(req.query.search, 'search', 100));
+    filter.$and = [{ $or: [{ name: search }, { designName: search }] }];
+  }
+  if (req.query.tag && req.query.tag !== 'premium') filter.collectionTags = text(req.query.tag, 'collection', 60);
+  for (const key of ['minPrice', 'maxPrice']) if (req.query[key] !== undefined) { const amount = Number(req.query[key]); if (!Number.isFinite(amount) || amount < 0) fail('Invalid price filter'); filter.priceType = { $ne: 'quote' }; filter.price ||= {}; filter.price[key === 'minPrice' ? '$gte' : '$lte'] = amount; }
+  if (req.query.customizable === 'true' || req.query.placement === 'custom') {
+    filter.customizable = { $ne: false }; filter.inStock = true; filter.upcoming = { $ne: true };
+    (filter.$and ||= []).push({ productType: { $ne: 'badge' } });
+  }
+  const options = {};
+  for (const key of optionKeys.filter(key => ['color', 'fabric', 'gsm', 'quality'].includes(key))) if (req.query[key]) options[key] = text(req.query[key], key, 60);
+  if (Object.keys(options).length) filter.variants = { $elemMatch: options };
+  if (req.query.placement === 'favorites') Object.assign(filter, browseOnly, { favorite: true });
+  else if (req.query.placement === 'new') Object.assign(filter, browseOnly, { publishedAt: { $gte: new Date(Date.now() - 60 * 86400000), $lte: new Date() } });
+  else if (req.query.placement === 'designs') Object.assign(filter, browseOnly);
+  else if (req.query.placement === 'original') filter.designKind = 'original';
+  else if (req.query.placement === 'custom') filter.designKind = 'custom-base';
+  const sort = req.query.sort || 'createdAt'; if (!['name', 'price', 'createdAt', 'rating'].includes(sort)) fail('Invalid sort');
+  if (req.query.order && !['asc', 'desc'].includes(req.query.order)) fail('Invalid order');
+  const sorting = req.query.placement === 'new' ? { publishedAt: -1, _id: 1 } : req.query.sort ? { [sort === 'rating' ? 'rating.average' : sort]: req.query.order === 'asc' ? 1 : -1, _id: 1 } : { displayOrder: 1, createdAt: -1, _id: 1 };
+  if (posterBrowsePlacements.has(req.query.placement) || req.query.groupPosterDesigns === 'true') {
+    // Group before counting and paging. Other categories retain independent listings.
+    const [result] = await Product.aggregate([
+      { $match: filter },
+      { $project: { reviews: 0 } },
+      { $sort: { inStock: -1, upcoming: 1, price: 1, _id: 1 } },
+      { $group: { _id: { $cond: [
+        { $and: [{ $in: ['$productType', posterTypes] }, { $ne: [{ $ifNull: ['$designKey', ''] }, ''] }] },
+        { posterDesign: '$designKey' }, '$_id',
+      ] }, product: { $first: '$$ROOT' } } },
+      { $replaceWith: '$product' },
+      { $facet: { products: [{ $sort: sorting }, { $skip: skip }, { $limit: limit }], count: [{ $count: 'total' }] } },
     ]);
-
-    res.json({
-      products,
-      pagination: {
-        currentPage: parseInt(page),
-        totalPages: Math.ceil(total / parseInt(limit)),
-        totalProducts: total,
-        hasNext: skip + parseInt(limit) < total,
-        hasPrev: parseInt(page) > 1
-      }
-    });
-  } catch (error) {
-    console.error('Error fetching products:', error);
-    res.status(500).json({ message: 'Error fetching products', error: error.message });
+    const total = result.count[0]?.total ?? 0;
+    return res.json({ products: result.products, pagination: { currentPage: page, totalPages: Math.ceil(total / limit), totalProducts: total } });
   }
-});
-
-// GET /api/products/featured - Get featured products
-router.get('/featured', async (req, res) => {
-  try {
-    const products = await Product.find({ featured: true, inStock: true })
-      .sort({ createdAt: -1 })
-      .limit(10)
-      .select('-reviews');
-    
-    res.json(products);
-  } catch (error) {
-    console.error('Error fetching featured products:', error);
-    res.status(500).json({ message: 'Error fetching featured products', error: error.message });
+  const [products, total] = await Promise.all([Product.find(filter).select('-reviews').sort(sorting).skip(skip).limit(limit).lean(), Product.countDocuments(filter)]);
+  res.json({ products, pagination: { currentPage: page, totalPages: Math.ceil(total / limit), totalProducts: total } });
+}));
+router.get('/featured', asyncRoute(async (req, res) => res.json(await Product.find({ ...publicAvailability, ...browseOnly, featured: true }).select('-reviews').sort({ displayOrder: 1, _id: 1 }).limit(10).lean())));
+router.get('/facets', asyncRoute(async (req, res) => {
+  fields(req.query, ['category', 'type']);
+  const { category, type } = req.query;
+  const scope = catalogScope(req.query);
+  const query = { ...publicCatalog, ...browseOnly, ...scope };
+  const byCategory = { ...publicCatalog, ...browseOnly, ...catalogScope({ category }) };
+  const paths = { type: 'productType', tag: 'collectionTags', color: 'variants.color', fabric: 'variants.fabric', gsm: 'variants.gsm', quality: 'variants.quality' };
+  const [values, customizable] = await Promise.all([
+    Promise.all(Object.entries(paths).map(async ([key, path]) => [key, (await Product.distinct(path, key === 'type' ? byCategory : query)).filter(Boolean).sort()])),
+    Product.exists({ ...browseOnly, ...scope, ...publicAvailability, customizable: { $ne: false }, $nor: [{ productType: 'badge' }] }),
+  ]);
+  const facets = Object.fromEntries(values);
+  facets.type = [...new Set(facets.type.map(publicProductType))];
+  facets.tag = facets.tag.filter(tag => tag !== 'premium');
+  res.json({ ...facets, customizable: Boolean(customizable), scope: { category: category || '', type: type || '' } });
+}));
+router.get('/category/:category', asyncRoute(async (req, res) => {
+  if (!categories.includes(req.params.category)) fail('Invalid category');
+  res.json(await Product.find({ ...publicAvailability, category: req.params.category }).select('-reviews').limit(100).lean());
+}));
+router.get('/admin/all', requireAuth, requireAdmin, asyncRoute(async (req, res) => {
+  const { page, limit, skip } = pageQuery(req.query);
+  const [products, total] = await Promise.all([Product.find({}).select('-reviews').sort({ createdAt: -1, _id: -1 }).skip(skip).limit(limit).lean(), Product.countDocuments({})]);
+  res.json({ products, pagination: { currentPage: page, totalPages: Math.ceil(total / limit), totalProducts: total } });
+}));
+router.get('/:id', asyncRoute(async (req, res) => {
+  const value = req.params.id;
+  const filter = /^[a-f0-9]{24}$/iu.test(value) ? { _id: value } : { 'seo.slug': text(value, 'product slug', 120) };
+  const product = await Product.findOne({ ...publicCatalog, ...filter }).select('-reviews').lean();
+  if (!product) fail('Product unavailable', 404);
+  if (product.designKey && posterTypes.includes(product.productType)) {
+    const siblings = await Product.find({ ...publicAvailability, ...browseOnly, upcoming: { $ne: true }, designKey: product.designKey,
+      productType: { $in: posterTypes.filter(type => type !== product.productType) } }).select('-reviews').sort({ displayOrder: 1, _id: 1 }).limit(1).lean();
+    const posterFormats = [product, ...siblings].sort((left, right) => posterTypes.indexOf(left.productType) - posterTypes.indexOf(right.productType));
+    return res.json({ ...product, posterFormats });
   }
-});
-
-// GET /api/products/category/:category - Get products by category
-router.get('/category/:category', async (req, res) => {
-  const category = req.params.category;
-
-  try {
-    const products = await Product.find({ category }); // Make sure category field exists and is indexed
-    res.json(products);
-  } catch (err) {
-    res.status(500).json({ error: 'Failed to fetch products by category' });
+  res.json(product);
+}));
+router.post('/', requireAuth, requireAdmin, asyncRoute(async (req, res) => res.status(201).json({ product: await Product.create(productInput(req.body, false)) })));
+router.put('/:id', requireAuth, requireAdmin, asyncRoute(async (req, res) => {
+  const id = objectId(req.params.id);
+  const product = await Product.findOneAndUpdate({ _id: id, productType: { $exists: false } }, { $set: productInput(req.body, true) }, { new: true, runValidators: true });
+  if (!product) fail('Legacy product not found. Use the approved catalog import for curated entries.', 404); res.json({ product });
+}));
+router.patch('/:id/stock', requireAuth, requireAdmin, asyncRoute(async (req, res) => {
+  fields(req.body, ['inStock']); if (typeof req.body.inStock !== 'boolean') fail('Supply desired availability');
+  const id = objectId(req.params.id);
+  const eligibility = req.body.inStock ? { isActive: { $ne: false }, upcoming: { $ne: true }, $or: [{ productType: { $nin: Object.keys(catalogTypes).filter(requiresOptions) } }, { 'variants.0': { $exists: true } }] } : {};
+  const product = await Product.findOneAndUpdate({ _id: id, ...eligibility }, { $set: { inStock: req.body.inStock } }, { new: true, runValidators: true });
+  if (!product) {
+    if (await Product.exists({ _id: id })) fail('Enable this product through an approved catalog entry with valid options and availability', 409);
+    fail('Product not found', 404);
   }
-});
-
-
-
-// GET /api/products/admin/all - Get all products for admin dashboard (ignores inStock)
-router.get('/admin/all', requireAuth, requireAdmin, async (req, res) => {
-  try {
-    const products = await Product.find({}).sort({ createdAt: -1 });
-    res.json(products);
-  } catch (error) {
-    console.error('Error fetching admin products:', error);
-    res.status(500).json({ message: 'Error fetching products', error: error.message });
-  }
-});
-
-// GET /api/products/:id - Get single product by ID
-router.get('/:id', [
-  param('id').isMongoId().withMessage('Invalid product ID')
-], handleValidationErrors, async (req, res) => {
-  try {
-    const product = await Product.findById(req.params.id)
-      .populate('reviews.user', 'firstName lastName');
-    
-    if (!product) {
-      return res.status(404).json({ message: 'Product not found' });
-    }
-    
-    res.json(product);
-  } catch (error) {
-    console.error('Error fetching product:', error);
-    res.status(500).json({ message: 'Error fetching product', error: error.message });
-  }
-});
-
-// POST /api/products - Create new product (Admin only)
-router.post('/', requireAuth, requireAdmin, [
-  body('name').isString().trim().isLength({ min: 1, max: 100 }),
-  body('description').isString().trim().isLength({ min: 1, max: 1000 }),
-  body('price').isFloat({ min: 0 }),
-  body('category').isIn(['Posters', 'Tees', 'Tote Bags', 'Accessories', 'Pouch Bags', 'Crop Tops']),
-  body('image').optional().isString(),
-  body('featured').optional().isBoolean(),
-  body('inventory').optional().isInt({ min: 0 })
-], handleValidationErrors, async (req, res) => {
-  try {
-    const product = new Product(req.body);
-    await product.save();
-    
-    res.status(201).json({
-      message: 'Product created successfully',
-      product
-    });
-  } catch (error) {
-    console.error('Error creating product:', error);
-    res.status(500).json({ message: 'Error creating product', error: error.message });
-  }
-});
-
-// PUT /api/products/:id - Update product (Admin only)
-router.put('/:id', requireAuth, requireAdmin, [
-  param('id').isMongoId(),
-  body('name').optional().isString().trim().isLength({ min: 1, max: 100 }),
-  body('description').optional().isString().trim().isLength({ min: 1, max: 1000 }),
-  body('price').optional().isFloat({ min: 0 }),
-  body('category').optional().isIn(['Posters', 'Tees', 'Tote Bags', 'Accessories', 'Pouch Bags', 'Crop Tops']),
-  body('image').optional().isString(),
-  body('featured').optional().isBoolean(),
-  body('inStock').optional().isBoolean(),
-  body('inventory').optional().isInt({ min: 0 })
-], handleValidationErrors, async (req, res) => {
-  try {
-    const product = await Product.findByIdAndUpdate(
-      req.params.id,
-      req.body,
-      { new: true, runValidators: true }
-    );
-    
-    if (!product) {
-      return res.status(404).json({ message: 'Product not found' });
-    }
-    
-    res.json({
-      message: 'Product updated successfully',
-      product
-    });
-  } catch (error) {
-    console.error('Error updating product:', error);
-    res.status(500).json({ message: 'Error updating product', error: error.message });
-  }
-});
-
-// DELETE /api/products/:id - Delete product (Admin only)
-router.delete('/:id', requireAuth, requireAdmin, [
-  param('id').isMongoId()
-], handleValidationErrors, async (req, res) => {
-  try {
-    const product = await Product.findByIdAndDelete(req.params.id);
-    if (!product) {
-      return res.status(404).json({ message: 'Product not found' });
-    }
-    res.json({ message: 'Product deleted successfully' });
-  } catch (error) {
-    console.error('Error deleting product:', error);
-    res.status(500).json({ message: 'Error deleting product', error: error.message });
-  }
-});
-
-// PATCH /api/products/:id/stock — Toggle inStock (Admin only)
-// Allows the admin to flip a product in/out of stock without touching code.
-router.patch('/:id/stock', requireAuth, requireAdmin, [
-  param('id').isMongoId().withMessage('Invalid product ID')
-], handleValidationErrors, async (req, res) => {
-  try {
-    const product = await Product.findById(req.params.id).select('name inStock');
-    if (!product) {
-      return res.status(404).json({ success: false, message: 'Product not found' });
-    }
-    product.inStock = !product.inStock;
-    await product.save();
-    res.json({
-      success: true,
-      message: `${product.name} is now ${product.inStock ? 'IN STOCK' : 'OUT OF STOCK'}`,
-      productId: product._id,
-      inStock: product.inStock
-    });
-  } catch (error) {
-    console.error('Error toggling stock:', error);
-    res.status(500).json({ success: false, message: 'Error toggling stock', error: error.message });
-  }
-});
-
+  res.json({ productId: product._id, inStock: product.inStock, isActive: product.isActive, upcoming: product.upcoming });
+}));
+router.delete('/:id', requireAuth, requireAdmin, asyncRoute(async (req, res) => {
+  fields(req.body || {}, []);
+  const product = await Product.findByIdAndUpdate(objectId(req.params.id), { $set: { isActive: false, inStock: false } }, { new: true });
+  if (!product) fail('Product not found', 404); res.json({ success: true });
+}));
 export default router;

@@ -6,22 +6,27 @@ const PostersPage = () => {
   // Local state for products and loading status
   const [posterProducts, setPosterProducts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
 
   // useEffect to fetch data when the component mounts
   useEffect(() => {
     const fetchPosters = async () => {
+      setLoading(true); setError('');
       try {
         const products = await productAPI.getByCategory("Posters"); // Fetch specifically for 'Posters'
         setPosterProducts(products);
       } catch (err) {
-        console.error("Failed to fetch Posters:", err);
+        setError('Products could not load. Please retry.');
       } finally {
         setLoading(false);
       }
     };
 
     fetchPosters();
-  }, []); // Empty dependency array means this runs once on mount
+  }, [attempt]); // Empty dependency array means this runs once on mount
+
+  if (error) return <div className="text-white p-12" role="alert">{error} <button onClick={() => setAttempt(n => n + 1)}>Retry catalog</button></div>;
 
   if (loading) {
     return (

@@ -24,7 +24,7 @@ export const ProductProvider = ({ children }) => {
 
     } catch (err) {
       setError(err.message || "Failed to fetch products");
-      console.error("Error fetching products:", err);
+
     } finally {
       setLoading(false);
     }
@@ -34,13 +34,7 @@ export const ProductProvider = ({ children }) => {
     // Initial fetch
     fetchProducts();
 
-    // Background polling every 15 seconds to sync inventory
-    const intervalId = setInterval(() => {
-      // Pass silent=true to fetchProducts if we don't want to trigger full loading states every time
-      fetchProducts(true);
-    }, 15000);
 
-    return () => clearInterval(intervalId);
   }, []);
 
   // Defensive checks to avoid crash if products is undefined or malformed

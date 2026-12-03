@@ -6,21 +6,26 @@ import { productAPI } from "../services/api";
 const PouchBagsPage = () => {
   const [pouchBagProducts, setPouchBagProducts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const fetchPouchBags = async () => {
+      setLoading(true); setError('');
       try {
         const products = await productAPI.getByCategory("Pouch Bags");
         setPouchBagProducts(products);
       } catch (err) {
-        console.error("Failed to fetch Pouch Bags:", err);
+        setError('Products could not load. Please retry.');
       } finally {
         setLoading(false);
       }
     };
 
     fetchPouchBags();
-  }, []);
+  }, [attempt]);
+
+  if (error) return <div className="text-white p-12" role="alert">{error} <button onClick={() => setAttempt(n => n + 1)}>Retry catalog</button></div>;
 
   if (loading) {
     return (
