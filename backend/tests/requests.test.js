@@ -16,6 +16,7 @@ import Product from '../models/Product.js';
 import Order from '../models/Order.js';
 import Cart from '../models/Cart.js';
 import { mockTransport, ownerMessage } from '../services/notifications.js';
+import { createMetaWhatsAppTransport } from '../services/metaWhatsApp.js';
 import { publicAvailability } from '../services/requestContract.js';
 import { referenceService } from '../services/references.js';
 import { prepareManifest } from '../services/catalogManifest.js';
@@ -143,6 +144,14 @@ test('availability mutations are allowlisted and desired-state updates are idemp
   for (let i = 0; i < 2; i++) assert.equal((await call(`/api/products/${product._id}/stock`, { method: 'PATCH', token: 'admin', body: { inStock: false } })).body.inStock, false);
   assert.equal((await submit()).status, 400);
   assert.equal((await call('/api/products')).body.products.length, 0);
+  const browse = await call('/api/products?showcase=true&placement=designs');
+  assert.equal(browse.body.products.length, 1);
+  assert.equal(browse.body.products[0].inStock, false);
+  const detail = await call(`/api/products/${product._id}`);
+  assert.equal(detail.status, 200);
+  assert.equal(detail.body.inStock, false);
+  assert.equal((await call(`/api/products/${product._id}/stock`, { method: 'PATCH', token: 'admin', body: { inStock: true } })).body.inStock, true);
+  assert.equal((await submit()).status, 201);
 });
 test('approved option combinations and price ranges are enforced and follow the saved design snapshot', async () => {
   const tee = await createCurated();
@@ -201,7 +210,11 @@ test('poster designs are grouped before pagination and detail links resolve publ
   assert.deepEqual(detail.body.posterFormats.map(format => [format._id, format.deliveryRule]), [[String(a4._id), 'india'], [String(large._id), 'kolkata']]);
   await Product.updateOne({ _id: large._id }, { inStock: false });
   const remaining = await call('/api/products/poster-riff-a4');
-  assert.deepEqual(remaining.body.posterFormats.map(format => format.productType), ['a4-poster']);
+  assert.deepEqual(remaining.body.posterFormats.map(format => [format.productType, format.inStock]), [['a4-poster', true], ['large-poster', false]]);
+  await Product.updateOne({ _id: a4._id }, { inStock: false });
+  const soldOut = await call('/api/products?category=Posters&placement=designs&showcase=true&search=Poster%20Riff');
+  assert.equal(soldOut.body.products.filter(product => product.designKey === poster.designKey).length, 1);
+  assert.equal(soldOut.body.products.find(product => product.designKey === poster.designKey)?.inStock, false);
 });
 test('badge, upcoming and Kolkata policies survive direct HTTP across the cart and submission', async () => {
   const badge = await createCurated({ catalogKey: 'synthetic-badge', slug: 'synthetic-badge', productType: 'badge', variants: [], priceType: 'fixed', price: 25, priceMax: undefined, customizable: false });
@@ -336,6 +349,44 @@ test('unconfigured notification is honest, private tokens are excluded and messa
   assert(!serialized.includes('contentHash')); assert(!serialized.includes('idempotencyScope')); assert(!serialized.includes('guestAccessHash'));
   const order = await Order.findById(result.body.request._id); order.specialInstructions = 'CUSTOMER\nhttps://private.invalid/token';
   const message = ownerMessage(order); assert(!message.includes('https://private')); assert(message.includes('> CUSTOMER [link omitted]')); assert(message.length <= 6000);
+});
+test('Meta alerts run after saving, send only the reference to staff, and do not resend on submission replay', async () => {
+  const env = {
+    WHATSAPP_TRANSPORT: 'meta', WHATSAPP_ACCESS_TOKEN: 'synthetic-provider-token', WHATSAPP_PHONE_NUMBER_ID: '12345',
+    WHATSAPP_GRAPH_VERSION: 'v27.0', WHATSAPP_TEMPLATE_NAME: 'groovybugz_new_request', WHATSAPP_TEMPLATE_LANGUAGE: 'en_US',
+  };
+  assert.equal(createMetaWhatsAppTransport({ ...env, WHATSAPP_ACCESS_TOKEN: '' }), null);
+  let outbound;
+  let persisted;
+  const transport = createMetaWhatsAppTransport(env, async (url, request) => {
+    outbound = { url, request };
+    sends++;
+    persisted = await Order.findOne().lean();
+    return Response.json({ messages: [{ id: 'wamid.synthetic' }] });
+  });
+  app.locals.notifications = createApp({ notification: { transport, ownerNumber: '+919876543211' } }).locals.notifications;
+  const key = randomUUID();
+  const first = await submit(payload(), key);
+  assert.equal(first.status, 201);
+  assert.equal(persisted.requestStatus, 'submitted');
+  assert.equal(first.body.request.notification.status, 'accepted');
+  assert.equal(first.body.request.notification.providerMessageId, undefined);
+  assert.equal(outbound.url, 'https://graph.facebook.com/v27.0/12345/messages');
+  assert.equal(outbound.request.headers.Authorization, 'Bearer synthetic-provider-token');
+  assert.deepEqual(JSON.parse(outbound.request.body), {
+    messaging_product: 'whatsapp', to: '919876543211', type: 'template',
+    template: { name: 'groovybugz_new_request', language: { code: 'en_US' },
+      components: [{ type: 'body', parameters: [{ type: 'text', text: persisted.orderNumber }] }] },
+  });
+  assert.equal((await submit(payload(), key)).status, 200);
+  assert.equal(sends, 1);
+  const sample = { to: '+919876543211', reference: persisted.orderNumber };
+  const limited = createMetaWhatsAppTransport(env, async () => Response.json({ error: { code: 130429 } }, { status: 429 }));
+  assert.deepEqual(await limited.send(sample), { status: 'failed', retryable: true, code: 'provider_rate_limit' });
+  const rejected = createMetaWhatsAppTransport(env, async () => Response.json({ error: { code: 190 } }, { status: 401 }));
+  assert.deepEqual(await rejected.send(sample), { status: 'failed', retryable: false, code: 'provider_rejected' });
+  const uncertain = createMetaWhatsAppTransport(env, async () => Response.json({}, { status: 503 }));
+  assert.deepEqual(await uncertain.send(sample), { status: 'unknown', code: 'provider_outcome_unknown' });
 });
 test('search/filter/pagination include saved and historical records without revenue claims', async () => {
   for (let i = 0; i < 4; i++) await submit();

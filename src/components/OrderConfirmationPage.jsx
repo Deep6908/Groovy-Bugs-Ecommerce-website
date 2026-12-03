@@ -40,8 +40,7 @@ export default function OrderConfirmationPage() {
       {copyStatus && <p role="status">{copyStatus}</p>}
       {state.manualWhatsAppUrl && <div className="gb-share-request">
         <a className="gb-button" href={state.manualWhatsAppUrl} target="_blank" rel="noopener noreferrer" onClick={() => setOpened(true)}>Share this request on WhatsApp</a>
-        <p className="gb-muted">Optional. Press Send in WhatsApp to share your saved request.</p>
-        {opened && <p role="status">Press Send in WhatsApp to finish sharing.</p>}
+        <p className="gb-muted" role="status">{opened ? 'Press Send in WhatsApp to finish sharing.' : 'Recommended for following up with our team.'}</p>
       </div>}
     </section>
     {order.items.map((item, i) => <article className="gb-cart-item" key={i}><h2>{catalogTitle(item, true)} × {item.quantity}</h2><p>{optionLabel(item.options) || item.size}</p><p>{itemPrice(item)}</p>{item.mode === 'custom' && <p>Customization review pending{item.customization ? ` · ${item.customization}` : ''}{item.referenceCount ? ` · ${item.referenceCount} reference image(s)` : ''}</p>}</article>)}
