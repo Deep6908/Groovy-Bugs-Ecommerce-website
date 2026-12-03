@@ -152,7 +152,7 @@ const CustomisePage = () => {
 
       toast.success("Mockup saved as PNG.", { theme: "dark" });
     } catch (error) {
-      console.error("Failed to save mockup:", error);
+
       toast.error("Could not save mockup. Please try again.", { theme: "dark" });
     }
   };

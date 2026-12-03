@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client'
 import App from './App.jsx'
 import './index.css'
 import { ClerkProvider } from '@clerk/clerk-react'
+import { clerkAppearance } from './services/clerkAppearance.js'
 
 // Get your Clerk Publishable Key from environment variables
 const clerkPubKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY
@@ -24,7 +25,7 @@ if (!clerkPubKey) {
 } else {
   ReactDOM.createRoot(document.getElementById('root')).render(
     <React.StrictMode>
-      <ClerkProvider publishableKey={clerkPubKey}>
+      <ClerkProvider publishableKey={clerkPubKey} appearance={clerkAppearance}>
         <App />
       </ClerkProvider>
     </React.StrictMode>,

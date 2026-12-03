@@ -2,26 +2,31 @@ import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { productAPI } from "../services/api"; // Ensure this path is correct
 
-const DEFAULT_OVERSIZED_PREMIUM = 100;
+
 
 const TeesPage = () => {
   const [teesProducts, setTeesProducts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const fetchTees = async () => {
+      setLoading(true); setError('');
       try {
         const products = await productAPI.getByCategory("Tees");
         setTeesProducts(products);
       } catch (err) {
-        console.error("Failed to fetch Tees:", err);
+        setError('Products could not load. Please retry.');
       } finally {
         setLoading(false);
       }
     };
 
     fetchTees();
-  }, []);
+  }, [attempt]);
+
+  if (error) return <div className="text-white p-12" role="alert">{error} <button onClick={() => setAttempt(n => n + 1)}>Retry catalog</button></div>;
 
   if (loading) {
     return (
@@ -47,7 +52,7 @@ const TeesPage = () => {
           {teesProducts.map(product => (
             (() => {
               const regularFitPrice = Number(product.price) || 0;
-              const oversizedFitPrice = regularFitPrice + (Number(product.oversizedPremium) || DEFAULT_OVERSIZED_PREMIUM);
+
 
               return (
             <Link
@@ -67,10 +72,10 @@ const TeesPage = () => {
                   {product.name}
                 </h3>
                 <p className="text-gray-400 font-mono">
-                  Regular Fit: Rs. {regularFitPrice}.00
+                  Starting item price: Rs. {regularFitPrice}.00
                 </p>
                 <p className="text-gray-400 font-mono">
-                  Oversized Fit: Rs. {oversizedFitPrice}.00
+                  Selected fit and final price confirmed directly
                 </p>
                 <p
                   style={{

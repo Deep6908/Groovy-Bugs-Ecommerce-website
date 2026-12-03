@@ -1,316 +1,90 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
-import { useAuth } from '@clerk/clerk-react';
-import { cartAPI, setTokenGetter } from '../services/api';
+import React, { createContext, useContext, useEffect, useRef, useState, useCallback } from 'react';
+import { useAccount } from './AccountContext';
+import { cartAPI, errorMessage } from '../services/api';
 import { toast } from 'react-toastify';
-
+import { optionLabel } from '../services/catalogDisplay';
 const CartContext = createContext();
-
-export const useCart = () => {
-    const context = useContext(CartContext);
-    if (!context) {
-        throw new Error('useCart must be used within a CartProvider');
-    }
-    return context;
+export const useCart = () => useContext(CartContext);
+const optionsOf = item => {
+  if (item.options || item.variantId) return item.options || {};
+  const parts = (item.size || '').split(' / ');
+  return parts.length === 2 ? { fit: parts[0], size: parts[1] } : { size: parts[0] || '', fit: '' };
 };
-
-export const CartProvider = ({ children }) => {
-    const { isSignedIn, userId, isLoaded, getToken } = useAuth();
-    const [cart, setCart] = useState([]);
-    const [loading, setLoading] = useState(false);
-
-    // Bug 10 fix: register the live Clerk getToken function with our Axios service
-    // so every request always gets a fresh, non-expired JWT.
-    // This replaces the stale localStorage token approach.
-    useEffect(() => {
-        if (getToken) {
-            setTokenGetter(getToken);
-        }
-    }, [getToken]);
-
-    const isSyncingRef = useRef(false);
-
-    const [specialInstructions, setSpecialInstructions] = useState('');
-
-    // Helper to find an item in the cart state by product _id and size
-    const findCartItemIndex = useCallback((productId, size) => {
-        return cart.findIndex(item =>
-            (item.product === productId) &&
-            (item.size === size || (!item.size && !size))
-        );
-    }, [cart]);
-
-    // Load cart from localStorage (guest users)
-    const loadCartFromLocalStorage = useCallback(() => {
-        try {
-            const savedCart = localStorage.getItem('cart');
-            if (savedCart) {
-                const parsedCart = JSON.parse(savedCart);
-                const transformedCart = parsedCart.map(item => ({
-                    ...item,
-                    cartId: item.product + (item.size || '')
-                }));
-                setCart(transformedCart);
-            } else {
-                setCart([]);
-            }
-        } catch (e) {
-            console.warn('Failed to parse cart from localStorage:', e);
-            setCart([]);
-        }
-    }, []);
-
-    const loadCartFromAPI = useCallback(async () => {
-        if (!userId) return;
-        // Skip poll if a sync is in progress to avoid overwriting optimistic state
-        if (isSyncingRef.current) return;
-
-        try {
-            setLoading(true);
-            const cartData = await cartAPI.getCart(userId);
-            const transformedCart = (cartData.items || []).map(item => ({
-                product: item.product?._id || item.product,
-                name: item.name,
-                price: item.price,
-                image: item.image,
-                quantity: item.quantity,
-                size: item.size,
-                cartId: (item.product?._id || item.product) + (item.size || '')
-            }));
-            setCart(transformedCart);
-            setSpecialInstructions(cartData.specialInstructions || '');
-        } catch (error) {
-            console.error('Error loading cart from API:', error);
-            toast.error('Failed to load cart from server. Using local cart if available.', { theme: 'dark' });
-            loadCartFromLocalStorage();
-        } finally {
-            setLoading(false);
-        }
-    }, [userId, loadCartFromLocalStorage]);
-
-    const syncCartItemsToAPI = useCallback(async (currentCart) => {
-        if (isSignedIn && userId) {
-            isSyncingRef.current = true;
-            try {
-                const cartDataToSend = currentCart.map(item => ({
-                    product: item.product,
-                    quantity: item.quantity,
-                    size: item.size,
-                    name: item.name,
-                    price: item.price,
-                    image: item.image,
-                }));
-                await cartAPI.updateCart(userId, cartDataToSend);
-            } catch (error) {
-                console.error('Error syncing cart items to API:', error);
-                toast.error('Failed to sync cart items to server. Please try again.', { theme: 'dark' });
-            } finally {
-                isSyncingRef.current = false;
-            }
-        }
-    }, [isSignedIn, userId]);
-
-    const updateSpecialInstructions = useCallback(async (instructions) => {
-        if (!isSignedIn || !userId) {
-            toast.error('Please sign in to save special instructions.', { theme: 'dark' });
-            return;
-        }
-        try {
-            setSpecialInstructions(instructions);
-            await cartAPI.updateCartDetails(userId, { specialInstructions: instructions });
-            toast.success('Special instructions saved!', { theme: 'dark' });
-        } catch (error) {
-            console.error('Error updating special instructions:', error);
-            toast.error('Failed to save special instructions.', { theme: 'dark' });
-            loadCartFromAPI();
-        }
-    }, [isSignedIn, userId, loadCartFromAPI]);
-
-    // Removed: applyDiscountCode, updateShippingAddress
-    // — discount system removed; address is managed locally in CartSidebar
-
-    /**
-     * Bug 23 fix: Cart polling improvements
-     * 1. Interval increased from 15s → 60s to reduce server load.
-     * 2. Page Visibility API: polling pauses when the tab is hidden and resumes
-     *    on tab focus — prevents N open tabs all hammering the API simultaneously.
-     */
-    useEffect(() => {
-        let intervalId = null;
-
-        if (!isLoaded) return;
-
-        if (isSignedIn && userId) {
-            loadCartFromAPI();
-
-            const startPolling = () => {
-                if (intervalId) return; // already running
-                intervalId = setInterval(() => {
-                    if (!document.hidden) {
-                        loadCartFromAPI();
-                    }
-                }, 60000); // 60 seconds (was 15s — reduced server load)
-            };
-
-            const stopPolling = () => {
-                if (intervalId) {
-                    clearInterval(intervalId);
-                    intervalId = null;
-                }
-            };
-
-            // Pause/resume polling based on tab visibility
-            const handleVisibilityChange = () => {
-                if (document.hidden) {
-                    stopPolling();
-                } else {
-                    // Immediately re-fetch when tab becomes visible again
-                    loadCartFromAPI();
-                    startPolling();
-                }
-            };
-
-            document.addEventListener('visibilitychange', handleVisibilityChange);
-            startPolling();
-
-            return () => {
-                stopPolling();
-                document.removeEventListener('visibilitychange', handleVisibilityChange);
-            };
-        } else {
-            // Signed out: use localStorage
-            loadCartFromLocalStorage();
-        }
-    }, [isSignedIn, userId, isLoaded, loadCartFromAPI, loadCartFromLocalStorage]);
-
-    // Save cart to localStorage for guest users only
-    useEffect(() => {
-        if (isLoaded && !isSignedIn) {
-            const cartDataToStore = cart.map(({ cartId, ...rest }) => rest);
-            localStorage.setItem('cart', JSON.stringify(cartDataToStore));
-        }
-    }, [cart, isSignedIn, isLoaded]);
-
-    const addToCart = async (productToAdd, quantityToAdd = 1) => {
-        if (!isLoaded) {
-            toast.error('Authentication not loaded yet. Please wait.', { theme: 'dark' });
-            return;
-        }
-
-        const productId = productToAdd._id || productToAdd.id;
-        const itemSize = productToAdd.size;
-
-        const existingItemIndex = findCartItemIndex(productId, itemSize);
-        let updatedCart;
-
-        if (existingItemIndex > -1) {
-            updatedCart = cart.map((item, index) =>
-                index === existingItemIndex
-                    ? { ...item, quantity: item.quantity + quantityToAdd }
-                    : item
-            );
-            toast.success(`Increased quantity of ${productToAdd.name} in cart!`, { theme: 'dark' });
-        } else {
-            const newItem = {
-                product: productId,
-                name: productToAdd.name,
-                price: productToAdd.price,
-                image: productToAdd.image,
-                size: itemSize,
-                quantity: quantityToAdd,
-                cartId: productId + (itemSize || '')
-            };
-            updatedCart = [...cart, newItem];
-            toast.success(`${productToAdd.name} added to cart!`, { theme: 'dark' });
-        }
-
-        setCart(updatedCart);
-        await syncCartItemsToAPI(updatedCart);
-    };
-
-    const removeFromCart = async (productId, size = undefined) => {
-        const newCart = cart.filter(item =>
-            !(item.product === productId && (item.size === size || (!item.size && !size)))
-        );
-        setCart(newCart);
-        toast.info('Item removed from cart.', { theme: 'dark' });
-        await syncCartItemsToAPI(newCart);
-    };
-
-    const updateQuantity = async (productId, size = undefined, change) => {
-        const existingItemIndex = findCartItemIndex(productId, size);
-
-        if (existingItemIndex === -1) {
-            console.warn('Attempted to update quantity for a non-existent item:', productId, size);
-            return;
-        }
-
-        let updatedCart;
-        const currentQuantity = cart[existingItemIndex].quantity;
-
-        if (currentQuantity + change <= 0) {
-            updatedCart = cart.filter((_, index) => index !== existingItemIndex);
-            toast.info('Item quantity reduced to zero and removed.', { theme: 'dark' });
-        } else {
-            updatedCart = cart.map((item, index) =>
-                index === existingItemIndex
-                    ? { ...item, quantity: item.quantity + change }
-                    : item
-            );
-        }
-
-        setCart(updatedCart);
-        await syncCartItemsToAPI(updatedCart);
-    };
-
-    const clearCart = async () => {
-        setCart([]);
-        setSpecialInstructions('');
-        toast.info('Cart cleared!', { theme: 'dark' });
-        if (isSignedIn && userId) {
-            try {
-                await cartAPI.clearCart(userId);
-            } catch (err) {
-                console.error('Error clearing cart on server:', err);
-            }
-        }
-    };
-
-    const getCartTotal = useCallback(() => {
-        return cart.reduce(
-            (total, item) => total + (parseFloat(item.price) || 0) * (item.quantity || 0),
-            0
-        );
-    }, [cart]);
-
-    const getCartCount = useCallback(() => {
-        return cart.reduce((total, item) => total + (item.quantity || 0), 0);
-    }, [cart]);
-
-    const getGroupedCart = useCallback(() => {
-        return cart.map(item => ({
-            ...item,
-            _id: item.product,
-            id: item.product,
-        }));
-    }, [cart]);
-
-    const value = {
-        cart,
-        loading,
-        specialInstructions,
-        addToCart,
-        removeFromCart,
-        updateQuantity,
-        clearCart,
-        getCartTotal,
-        getCartCount,
-        getGroupedCart,
-        updateSpecialInstructions,
-    };
-
-    return (
-        <CartContext.Provider value={value}>
-            {children}
-        </CartContext.Provider>
-    );
+const normalize = item => {
+  const product = item.productId || item.product?._id || item.product || item._id;
+  const options = optionsOf(item);
+  const customization = typeof item.customization === 'string' ? item.customization : item.customization?.text || '';
+  const mode = item.mode || (customization ? 'custom' : 'original');
+  const selection = item.variantId || [options.size || '', options.fit || ''];
+  return { ...item, product, productId: product, options, size: optionLabel(options), customization, mode,
+    cartId: JSON.stringify([product, selection, mode, customization, item.printText || '', item.preferredColor || '', item.references || []]), priceType: item.priceType || 'starting' };
 };
+export const cartPayload = items => items.map(item => ({ productId: item.product, quantity: item.quantity,
+  options: item.productType || item.variantId ? {} : item.options, ...(item.variantId ? { variantId: item.variantId } : {}),
+  mode: item.mode, customization: item.customization || '', printText: item.printText, preferredColor: item.preferredColor, references: item.references }));
+export function remainingAfterSubmission(current, submitted) {
+  const sameSelection = (old, current) => old.cartId === current.cartId && old.quantity === current.quantity;
+  return current.filter(item => !submitted.some(old => sameSelection(normalize(old), normalize(item))));
+}
+export function CartProvider({ children }) {
+  const account = useAccount();
+  const identity = account.identity;
+  const [state, setState] = useState({ identity: null, items: [], revision: 0, loading: true, error: '' });
+  const current = useRef(state); current.current = state;
+  const identityRef = useRef(identity); identityRef.current = identity;
+  const queue = useRef(Promise.resolve());
+  const load = useCallback(async signal => {
+    if (account.status !== 'ready') return;
+    setState({ identity, items: [], revision: 0, loading: true, error: '' });
+    try {
+      const data = account.user ? (await cartAPI.getCart(account.user.clerkId, signal)).cart : { items: JSON.parse(localStorage.getItem('groovy-guest-cart') || '[]'), revision: 0 };
+      if (identityRef.current === identity && !signal?.aborted) setState({ identity, items: data.items.map(normalize), revision: data.revision, loading: false, error: '' });
+    } catch (error) { if (!signal?.aborted && identityRef.current === identity) setState({ identity, items: [], revision: 0, loading: false, error: errorMessage(error) }); }
+  }, [identity, account.status, account.user]);
+  useEffect(() => { const controller = new AbortController(); queue.current = Promise.resolve(); load(controller.signal); return () => controller.abort(); }, [load]);
+  const mutate = recipe => {
+    const owner = identity;
+    const job = queue.current.catch(() => {}).then(async () => {
+      if (identityRef.current !== owner || current.current.identity !== owner || current.current.loading || current.current.error) throw new Error('Cart is not ready');
+      const before = current.current;
+      const items = recipe(before.items);
+      let next;
+      if (account.user) next = (await cartAPI.updateCart(account.user.clerkId, cartPayload(items), before.revision)).cart;
+      else { localStorage.setItem('groovy-guest-cart', JSON.stringify(items)); next = { items, revision: before.revision + 1 }; }
+      if (identityRef.current !== owner) return;
+      const value = { identity: owner, items: next.items.map(normalize), revision: next.revision, loading: false, error: '' };
+      current.current = value; setState(value);
+    });
+    queue.current = job;
+    return job.catch(error => { toast.error(errorMessage(error)); throw error; });
+  };
+  const visible = state.identity === identity && account.status === 'ready' ? state : { items: [], loading: true, error: '' };
+  const addToCart = async (product, quantity = 1) => {
+    const next = normalize({ ...product, product: product._id || product.product, quantity });
+    await mutate(items => {
+      const old = items.find(i => i.cartId === next.cartId);
+      if ((old?.quantity || 0) + quantity > 50 || (!old && items.length >= 30)) throw new Error('The request cart allows 30 items and up to 50 units per selection.');
+      return old ? items.map(i => i.cartId === next.cartId ? { ...i, quantity: i.quantity + quantity } : i) : [...items, next];
+    }); toast.success('Added to request cart');
+  };
+  const editSelection = async (original, product, quantity) => {
+    const next = normalize({ ...product, product: product._id || product.product, quantity });
+    await mutate(items => {
+      const old = items.find(item => item.cartId === original.cartId);
+      if (!old || old.quantity !== original.quantity) throw new Error('This selection changed. Return to your request and reopen it.');
+      if (old.cartId === next.cartId) return items.map(item => item.cartId === old.cartId ? next : item);
+      const duplicate = items.find(item => item.cartId === next.cartId);
+      if (!duplicate) return items.map(item => item.cartId === old.cartId ? next : item);
+      if (duplicate.quantity + quantity > 50) throw new Error('Choose up to 50 units per selection, including units already in your request.');
+      return items.filter(item => item.cartId !== old.cartId).map(item => item.cartId === duplicate.cartId ? { ...next, quantity: duplicate.quantity + quantity } : item);
+    });
+  };
+  const removeFromCart = id => mutate(items => items.filter(i => i.cartId !== id));
+  const updateQuantity = (id, change) => mutate(items => items.map(i => i.cartId === id ? { ...i, quantity: Math.min(50, i.quantity + change) } : i).filter(i => i.quantity > 0));
+  return <CartContext.Provider value={{ cart: visible.items, loading: visible.loading, error: visible.error || (account.status === 'error' ? account.error : ''),
+    reload: () => load(), addToCart, editSelection, removeFromCart, updateQuantity, clearCart: () => mutate(() => []),
+    acceptSubmission: submitted => mutate(items => remainingAfterSubmission(items, submitted)),
+    getGroupedCart: () => visible.items.map(i => ({ ...i, _id: i.product, id: i.product })),
+    getCartCount: () => visible.items.reduce((sum, i) => sum + i.quantity, 0),
+  }}>{children}</CartContext.Provider>;
+}

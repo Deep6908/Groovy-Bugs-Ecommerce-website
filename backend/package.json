@@ -1,32 +1,30 @@
 {
   "name": "groovybugs-backend",
   "version": "1.0.0",
-  "description": "Backend API for Groovy Bugs e-commerce platform",
+  "description": "Groovy Bugz order-request API",
   "main": "server.js",
   "type": "module",
   "scripts": {
     "start": "node server.js",
     "dev": "nodemon server.js",
-    "seed": "node scripts/seedData.js"
+    "test": "node --test --test-concurrency=1 tests/*.test.js",
+    "prepare:indexes": "node scripts/prepareRequestIndexes.js"
   },
   "dependencies": {
-    "@clerk/express": "^2.0.4",
-    "bcryptjs": "^2.4.3",
-    "cloudinary": "^2.6.0",
+    "@aws-sdk/client-s3": "^3.1175.0",
+    "@clerk/backend": "^3.28.0",
     "cors": "^2.8.5",
-    "dotenv": "^16.4.7",
+    "dotenv": "^16.6.1",
     "express": "^4.22.1",
-    "express-rate-limit": "^7.4.1",
-    "express-validator": "^7.2.0",
-    "helmet": "^8.0.0",
-    "jsonwebtoken": "^9.0.2",
-    "mongoose": "^8.9.4",
-    "multer": "^1.4.5-lts.1",
-    "nodemailer": "^6.9.18",
-    "stripe": "^17.5.0"
+    "express-rate-limit": "^7.5.1",
+    "helmet": "^8.1.0",
+    "libphonenumber-js": "^1.12.0",
+    "mongoose": "^8.24.10",
+    "sharp": "^0.35.5"
   },
   "devDependencies": {
-    "nodemon": "^3.1.9"
+    "mongodb-memory-server": "^10.3.0",
+    "nodemon": "^3.1.10"
   },
   "keywords": [
     "ecommerce",
@@ -36,5 +34,8 @@
     "nodejs"
   ],
   "author": "Groovy Bugs Team",
-  "license": "MIT"
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.12 <23"
+  }
 }
