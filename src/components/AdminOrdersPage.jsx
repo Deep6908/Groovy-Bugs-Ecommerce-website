@@ -1,321 +1,143 @@
-import React, { useEffect, useState, useCallback } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { orderAPI } from '../services/api';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { useAccount } from '../context/AccountContext';
+import { orderAPI, productAPI, referenceAPI, errorMessage } from '../services/api';
+import { itemPrice, optionLabel, totalsLabel } from '../services/catalogDisplay';
+import { notificationLabel } from './OrderConfirmationPage';
 import { toast } from 'react-toastify';
-import {
-    IoLogoWhatsapp, IoRefreshOutline, IoAlertCircle,
-        IoSearchOutline, IoFilterOutline, IoCubeOutline, IoCartOutline
-} from 'react-icons/io5';
-import { productAPI } from '../services/api';
+import { VinylLoading } from './GrooveBug';
+import { RecordSkeletons } from './LoadingSkeletons';
+const transitions = { submitted: ['contacted', 'declined', 'cancelled'], contacted: ['confirmed', 'declined', 'cancelled'], confirmed: ['cancelled'], declined: [], cancelled: [] };
+const panel = 'gb-staff-panel';
+const button = 'gb-button gb-outline';
 
-const STATUS_COLORS = {
-    pending:   'bg-yellow-900/50 text-yellow-300 border-yellow-700',
-    confirmed: 'bg-blue-900/50 text-blue-300 border-blue-700',
-    processing:'bg-purple-900/50 text-purple-300 border-purple-700',
-    shipped:   'bg-indigo-900/50 text-indigo-300 border-indigo-700',
-    delivered: 'bg-green-900/50 text-green-300 border-green-700',
-    cancelled: 'bg-red-900/50 text-red-300 border-red-700',
-    returned:  'bg-orange-900/50 text-orange-300 border-orange-700',
-};
+export function StaffLoading() {
+  return <main id="main-content" tabIndex={-1} className="gb-wrap gb-section gb-staff">
+    <h1>Staff dashboard</h1>
+    <VinylLoading compact>Checking staff access…</VinylLoading>
+    <RecordSkeletons cardClass={panel} />
+  </main>;
+}
 
-const StatusBadge = ({ status }) => (
-    <span className={`inline-block text-xs font-bold font-mono uppercase px-2 py-0.5 rounded-full border ${STATUS_COLORS[status] || 'bg-gray-800 text-gray-400 border-gray-700'}`}>
-        {status}
-    </span>
-);
-
-const WHATSAPP_TEMPLATES = {
-    confirmed:  (ref) => `Hi! Your Groovy Bugs order ${ref} has been confirmed ✅ We'll pack it right away!`,
-    shipped:    (ref) => `Hi! Your Groovy Bugs order ${ref} has been shipped 🚚 You'll receive it soon!`,
-    delivered:  (ref) => `Hi! Your Groovy Bugs order ${ref} has been delivered 🎉 We hope you love it! Do give us a review.`,
-    cancelled:  (ref) => `Hi! Unfortunately your Groovy Bugs order ${ref} has been cancelled ❌ Please reach out if you have questions.`,
-};
-
-const AdminOrdersPage = () => {
-    const navigate = useNavigate();
-    const [orders, setOrders]         = useState([]);
-    const [loading, setLoading]       = useState(true);
-    const [search, setSearch]         = useState('');
-    const [statusFilter, setStatusFilter] = useState('');
-    const [page, setPage]             = useState(1);
-    const [updatingId, setUpdatingId] = useState(null);
-    const [pagination, setPagination] = useState({ currentPage: 1, totalPages: 1, totalOrders: 0 });
-
-    // Inventory state
-    const [activeTab, setActiveTab]   = useState('orders'); // 'orders' or 'inventory'
-    const [products, setProducts]     = useState([]);
-    const [productsLoading, setProductsLoading] = useState(false);
-
-    const ownerPhone = (import.meta.env.VITE_OWNER_WHATSAPP_NUMBER || '').replace(/\D/g, '');
-
-    const fetchOrders = useCallback(async () => {
-        setLoading(true);
-        try {
-            const data = await orderAPI.getAll?.({ page, limit: 20, status: statusFilter || undefined, search: search || undefined });
-            setOrders(data?.orders || []);
-            setPagination(data?.pagination || {});
-        } catch (err) {
-            toast.error('Failed to load orders.', { theme: 'dark' });
-        } finally { setLoading(false); }
-    }, [page, statusFilter, search]);
-
-    const fetchProducts = useCallback(async () => {
-        if (activeTab !== 'inventory') return;
-        setProductsLoading(true);
-        try {
-            const data = await productAPI.getAllAdmin();
-            setProducts(data || []);
-        } catch (err) {
-            toast.error('Failed to load products.', { theme: 'dark' });
-        } finally { setProductsLoading(false); }
-    }, [activeTab]);
-
-    useEffect(() => { fetchOrders(); }, [fetchOrders]);
-    useEffect(() => { fetchProducts(); }, [fetchProducts]);
-
-    const handleStatusChange = async (orderId, newStatus, orderNumber, customerPhone) => {
-        setUpdatingId(orderId);
-        try {
-            await orderAPI.updateStatus(orderId, newStatus);
-            setOrders(prev => prev.map(o => o._id === orderId ? { ...o, orderStatus: newStatus } : o));
-            toast.success(`Order ${orderNumber} → ${newStatus}`, { theme: 'dark' });
-
-            // Open WhatsApp template for the customer if phone is stored
-            const template = WHATSAPP_TEMPLATES[newStatus];
-            if (template && customerPhone) {
-                const phone = customerPhone.replace(/\D/g, '');
-                if (phone.length >= 10) {
-                    const msg = template(orderNumber);
-                    window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
-                }
-            }
-            toast.error('Failed to update status.', { theme: 'dark' });
-        } finally { setUpdatingId(null); }
-    };
-
-    const handleStockToggle = async (productId) => {
-        try {
-            const res = await productAPI.toggleStock(productId);
-            toast.success(res.message, { theme: 'dark' });
-            setProducts(prev => prev.map(p => p._id === productId ? { ...p, inStock: res.inStock } : p));
-        } catch (err) {
-            toast.error('Failed to toggle stock.', { theme: 'dark' });
-        }
-    };
-
-    const handleSearch = (e) => { e.preventDefault(); setPage(1); fetchOrders(); };
-
-    return (
-        <section className="min-h-screen bg-main-bg py-20 px-4">
-            <div className="max-w-7xl mx-auto">
-
-                {/* Header */}
-                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8">
-                    <div>
-                        <h1 className="text-3xl font-black text-white font-mono uppercase tracking-wider">
-                            {activeTab === 'orders' ? '📦 Orders Dashboard' : '📦 Products Inventory'}
-                        </h1>
-                        <p className="text-gray-400 text-sm font-mono mt-1">
-                            {activeTab === 'orders' ? `${pagination.totalOrders || orders.length} total orders` : `${products.length} total products`}
-                        </p>
-                    </div>
-                    <div className="flex gap-3">
-                        <button onClick={() => setActiveTab('orders')} className={`px-4 py-2 rounded-lg text-sm font-mono flex items-center gap-2 transition-colors ${activeTab === 'orders' ? 'bg-purple-700 text-white' : 'bg-gray-800 text-gray-400 hover:bg-gray-700'}`}>
-                            <IoCartOutline size={16} /> Orders
-                        </button>
-                        <button onClick={() => setActiveTab('inventory')} className={`px-4 py-2 rounded-lg text-sm font-mono flex items-center gap-2 transition-colors ${activeTab === 'inventory' ? 'bg-purple-700 text-white' : 'bg-gray-800 text-gray-400 hover:bg-gray-700'}`}>
-                            <IoCubeOutline size={16} /> Inventory
-                        </button>
-                        <button onClick={activeTab === 'orders' ? fetchOrders : fetchProducts} className="px-4 py-2 bg-gray-800 hover:bg-gray-700 text-white rounded-lg text-sm font-mono flex items-center gap-2 ml-4">
-                            <IoRefreshOutline size={16} /> Refresh
-                        </button>
-                    </div>
-                </div>
-
-                {activeTab === 'orders' && (
-                    <>
-                        {/* Filters */}
-                <div className="bg-gray-900 border border-gray-800 rounded-xl p-4 mb-6 flex flex-col sm:flex-row gap-3">
-                    <form onSubmit={handleSearch} className="flex gap-2 flex-1">
-                        <div className="relative flex-1">
-                            <IoSearchOutline size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
-                            <input
-                                type="text"
-                                value={search}
-                                onChange={e => setSearch(e.target.value)}
-                                placeholder="Search by ref, email, name..."
-                                className="w-full bg-gray-800 border border-gray-700 rounded-lg text-white pl-9 pr-3 py-2 text-sm font-mono placeholder-gray-500 focus:border-purple-500 focus:outline-none"
-                            />
-                        </div>
-                        <button type="submit" className="px-4 py-2 bg-purple-700 hover:bg-purple-600 text-white rounded-lg text-sm font-mono font-bold">Search</button>
-                    </form>
-                    <div className="flex items-center gap-2">
-                        <IoFilterOutline size={16} className="text-gray-500" />
-                        <select
-                            value={statusFilter}
-                            onChange={e => { setStatusFilter(e.target.value); setPage(1); }}
-                            className="bg-gray-800 border border-gray-700 text-white rounded-lg px-3 py-2 text-sm font-mono focus:border-purple-500 focus:outline-none"
-                        >
-                            <option value="">All Status</option>
-                            {['pending','confirmed','processing','shipped','delivered','cancelled','returned'].map(s => (
-                                <option key={s} value={s}>{s.charAt(0).toUpperCase() + s.slice(1)}</option>
-                            ))}
-                        </select>
-                    </div>
-                </div>
-
-                {/* Table */}
-                {loading ? (
-                    <div className="text-center py-20 text-gray-400 font-mono animate-pulse">Loading orders...</div>
-                ) : orders.length === 0 ? (
-                    <div className="text-center py-20 bg-gray-900 border border-gray-800 rounded-2xl">
-                        <p className="text-gray-400 font-mono text-lg">No orders found.</p>
-                    </div>
-                ) : (
-                    <div className="bg-gray-900 border border-gray-800 rounded-2xl overflow-hidden">
-                        <div className="overflow-x-auto">
-                            <table className="w-full text-sm font-mono">
-                                <thead>
-                                    <tr className="border-b border-gray-800 bg-gray-950">
-                                        {['Order Ref','Customer','Items','Source','Total','Status','Date','Actions'].map(h => (
-                                            <th key={h} className="text-left text-xs text-gray-500 uppercase tracking-wider px-4 py-3 whitespace-nowrap">{h}</th>
-                                        ))}
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {orders.map(order => {
-                                        const customerPhone = order.shippingAddress?.phone || '';
-                                        const customerName  = order.shippingAddress?.fullName || order.userEmail || '—';
-                                        const itemSummary   = order.items?.slice(0, 2).map(i => `${i.name} ×${i.quantity}`).join(', ');
-                                        const moreItems     = (order.items?.length || 0) > 2 ? ` +${order.items.length - 2} more` : '';
-                                        return (
-                                            <tr key={order._id} className="border-b border-gray-800 hover:bg-gray-800/30 transition-colors">
-                                                <td className="px-4 py-3 text-purple-400 font-bold whitespace-nowrap">{order.orderNumber}</td>
-                                                <td className="px-4 py-3">
-                                                    <p className="text-white font-bold truncate max-w-[140px]">{customerName}</p>
-                                                    {customerPhone && <p className="text-gray-500 text-xs">{customerPhone}</p>}
-                                                </td>
-                                                <td className="px-4 py-3 text-gray-300 max-w-[200px]">
-                                                    <span className="truncate block">{itemSummary}{moreItems}</span>
-                                                </td>
-                                                <td className="px-4 py-3">
-                                                    {order.source === 'whatsapp'
-                                                        ? <span className="text-green-400 flex items-center gap-1"><IoLogoWhatsapp size={14}/> WA</span>
-                                                        : <span className="text-blue-400">💳 Checkout</span>}
-                                                </td>
-                                                <td className="px-4 py-3 text-white font-bold whitespace-nowrap">₹{Number(order.totalAmount).toFixed(2)}</td>
-                                                <td className="px-4 py-3">
-                                                    <select
-                                                        value={order.orderStatus}
-                                                        disabled={updatingId === order._id}
-                                                        onChange={e => handleStatusChange(order._id, e.target.value, order.orderNumber, customerPhone)}
-                                                        className={`text-xs font-mono border rounded-lg px-2 py-1.5 focus:outline-none focus:border-purple-500 cursor-pointer disabled:opacity-50 ${STATUS_COLORS[order.orderStatus] || 'bg-gray-800 text-gray-300 border-gray-600'}`}
-                                                    >
-                                                        {['pending','confirmed','processing','shipped','delivered','cancelled','returned'].map(s => (
-                                                            <option key={s} value={s} className="bg-gray-900 text-white">{s}</option>
-                                                        ))}
-                                                    </select>
-                                                </td>
-                                                <td className="px-4 py-3 text-gray-400 whitespace-nowrap text-xs">
-                                                    {new Date(order.createdAt).toLocaleDateString('en-IN', { day:'2-digit', month:'short', year:'numeric' })}
-                                                </td>
-                                                <td className="px-4 py-3">
-                                                    <div className="flex items-center gap-2">
-                                                        {customerPhone && (
-                                                            <a
-                                                                href={`https://wa.me/${customerPhone.replace(/\D/g,'')}?text=${encodeURIComponent(`Hi! Regarding your order ${order.orderNumber}:`)}`}
-                                                                target="_blank"
-                                                                rel="noopener noreferrer"
-                                                                className="p-1.5 bg-green-900/40 hover:bg-green-800 text-green-400 rounded-lg transition-colors"
-                                                                title="Message customer on WhatsApp"
-                                                            >
-                                                                <IoLogoWhatsapp size={16} />
-                                                            </a>
-                                                        )}
-                                                    </div>
-                                                </td>
-                                            </tr>
-                                        );
-                                    })}
-                                </tbody>
-                            </table>
-                        </div>
-
-                        {/* Pagination */}
-                        {(pagination.totalPages > 1) && (
-                            <div className="flex justify-between items-center px-4 py-3 border-t border-gray-800">
-                                <p className="text-xs text-gray-500 font-mono">
-                                    Page {pagination.currentPage} of {pagination.totalPages}
-                                </p>
-                                <div className="flex gap-2">
-                                    <button onClick={() => setPage(p => Math.max(1, p-1))} disabled={!pagination.hasPrev} className="px-3 py-1.5 bg-gray-800 hover:bg-gray-700 disabled:opacity-40 text-white rounded-lg text-xs font-mono">← Prev</button>
-                                    <button onClick={() => setPage(p => p+1)} disabled={!pagination.hasNext} className="px-3 py-1.5 bg-gray-800 hover:bg-gray-700 disabled:opacity-40 text-white rounded-lg text-xs font-mono">Next →</button>
-                                </div>
-                            </div>
-                        )}
-                    </div>
-                )}
-                </>
-                )}
-
-                {activeTab === 'inventory' && (
-                    <div className="bg-gray-900 border border-gray-800 rounded-2xl overflow-hidden mt-6">
-                        {productsLoading ? (
-                            <div className="text-center py-20 text-gray-400 font-mono animate-pulse">Loading inventory...</div>
-                        ) : products.length === 0 ? (
-                            <div className="text-center py-20 bg-gray-900 border border-gray-800 rounded-2xl">
-                                <p className="text-gray-400 font-mono text-lg">No products found.</p>
-                            </div>
-                        ) : (
-                            <div className="overflow-x-auto">
-                                <table className="w-full text-sm font-mono">
-                                    <thead>
-                                        <tr className="border-b border-gray-800 bg-gray-950">
-                                            {['Product', 'Category', 'Price', 'Status', 'Date', 'Toggle Stock'].map(h => (
-                                                <th key={h} className="text-left text-xs text-gray-500 uppercase tracking-wider px-4 py-3 whitespace-nowrap">{h}</th>
-                                            ))}
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {products.map(product => (
-                                            <tr key={product._id} className="border-b border-gray-800 hover:bg-gray-800/30 transition-colors">
-                                                <td className="px-4 py-3">
-                                                    <div className="flex items-center gap-3">
-                                                        <div className="w-10 h-10 bg-gray-800 rounded-lg overflow-hidden shrink-0 flex items-center justify-center">
-                                                            <img src={product.image || "https://via.placeholder.com/40"} alt="" className="w-full h-full object-cover" />
-                                                        </div>
-                                                        <span className="text-white font-bold truncate max-w-[200px]">{product.name}</span>
-                                                    </div>
-                                                </td>
-                                                <td className="px-4 py-3 text-gray-300">{product.category}</td>
-                                                <td className="px-4 py-3 text-white font-bold whitespace-nowrap">₹{Number(product.price).toFixed(2)}</td>
-                                                <td className="px-4 py-3">
-                                                    <span className={`inline-block text-xs font-bold font-mono uppercase px-2 py-0.5 rounded-full border ${product.inStock ? 'bg-green-900/50 text-green-300 border-green-700' : 'bg-red-900/50 text-red-300 border-red-700'}`}>
-                                                        {product.inStock ? 'In Stock' : 'Out of Stock'}
-                                                    </span>
-                                                </td>
-                                                <td className="px-4 py-3 text-gray-400 whitespace-nowrap text-xs">
-                                                    {new Date(product.createdAt).toLocaleDateString('en-IN', { day:'2-digit', month:'short', year:'numeric' })}
-                                                </td>
-                                                <td className="px-4 py-3">
-                                                    <button
-                                                        onClick={() => handleStockToggle(product._id)}
-                                                        className={`px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition-colors ${product.inStock ? 'bg-red-900/40 text-red-400 hover:bg-red-800' : 'bg-green-900/40 text-green-400 hover:bg-green-800'}`}
-                                                    >
-                                                        {product.inStock ? 'Mark Out of Stock' : 'Mark In Stock'}
-                                                    </button>
-                                                </td>
-                                            </tr>
-                                        ))}
-                                    </tbody>
-                                </table>
-                            </div>
-                        )}
-                    </div>
-                )}
-            </div>
-        </section>
-    );
-};
-
-export default AdminOrdersPage;
+export default function AdminOrdersPage() {
+  const account = useAccount(); const [query] = useSearchParams();
+  const [tab, setTab] = useState('orders'); const [searchDraft, setSearchDraft] = useState('');
+  const [filters, setFilters] = useState({ search: '', status: '', notification: '', page: 1 });
+  const [productPage, setProductPage] = useState(1);
+  const [data, setData] = useState(null); const [products, setProducts] = useState(null);
+  const [selected, setSelected] = useState(null); const [manual, setManual] = useState(null);
+  const [detailState, setDetailState] = useState(null);
+  const [error, setError] = useState(''); const [loading, setLoading] = useState(true); const [busy, setBusy] = useState(false);
+  const [refresh, setRefresh] = useState(0); const actionLock = useRef(false); const mounted = useRef(false); const detailRequest = useRef(null);
+  const detailHeading = useRef(null);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  useEffect(() => {
+    const controller = new AbortController(); setData(null); setProducts(null); setError(''); setLoading(true);
+    if (account.user?.role !== 'admin') return () => controller.abort();
+    const request = tab === 'orders' ? orderAPI.getAll({ ...filters, limit: 20 }, controller.signal) : productAPI.getAllAdmin({ page: productPage, limit: 20 }, controller.signal);
+    request.then(value => { if (!controller.signal.aborted) (tab === 'orders' ? setData : setProducts)(value); })
+      .catch(failure => { if (!controller.signal.aborted) setError(errorMessage(failure)); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [account.identity, account.user?.role, tab, filters, productPage, refresh]);
+  const detail = useCallback(async (id, reveal = true) => {
+    detailRequest.current?.abort();
+    setSelected(null); setManual(null); setDetailState(id ? { id, loading: true } : null);
+    if (!id) return;
+    const controller = new AbortController(); detailRequest.current = controller;
+    try {
+      const value = await orderAPI.getById(id, null, controller.signal);
+      if (!controller.signal.aborted) {
+        if (value?.order?._id !== id) throw new Error('Unexpected request record');
+        setSelected(value.order); setManual(value.manualWhatsAppUrl); setDetailState({ id, reveal });
+      }
+    } catch (failure) {
+      if (!controller.signal.aborted) setDetailState({ id, error: errorMessage(failure) });
+    }
+  }, []);
+  const linkedRequest = query.get('request');
+  useEffect(() => {
+    if (account.user?.role === 'admin') detail(linkedRequest);
+    return () => detailRequest.current?.abort();
+  }, [linkedRequest, account.identity, account.user?.role, detail]);
+  useEffect(() => { if (detailState?.reveal) detailHeading.current?.focus(); }, [detailState]);
+  const action = async (task, resultMessage = () => 'Saved') => {
+    if (actionLock.current) return; actionLock.current = true; setBusy(true); setError('');
+    try {
+      const result = await task();
+      if (!mounted.current) return;
+      if (!result?.order?._id && (!result?.productId || typeof result.inStock !== 'boolean')) throw new Error('Admin operation was not acknowledged');
+      if (result.order) { setSelected(old => old?._id === result.order._id ? result.order : old); }
+      toast.info(resultMessage(result)); setRefresh(n => n + 1);
+    } catch (failure) { if (mounted.current) { setError(errorMessage(failure)); toast.error(errorMessage(failure)); } }
+    finally { actionLock.current = false; if (mounted.current) setBusy(false); }
+  };
+  const download = async (orderId, id) => {
+    setError('');
+    try {
+      const data = await referenceAPI.get(orderId, id);
+      if (!mounted.current) return;
+      const href = URL.createObjectURL(data);
+      const link = document.createElement('a'); link.href = href; link.download = 'design-reference.jpg'; link.click();
+      setTimeout(() => URL.revokeObjectURL(href), 1000);
+    } catch (failure) {
+      if (mounted.current) setError(failure.response?.status === 404 ? 'Reference image is unavailable or expired.' : errorMessage(failure));
+    }
+  };
+  const filter = (key, value) => setFilters(old => ({ ...old, [key]: value, page: 1 }));
+  if (account.user?.role !== 'admin') return null;
+  const pagination = (tab === 'orders' ? data : products)?.pagination;
+  const page = tab === 'orders' ? filters.page : productPage;
+  const setPage = value => tab === 'orders' ? setFilters(old => ({ ...old, page: value })) : setProductPage(value);
+  return <main id="main-content" className="gb-wrap gb-section gb-staff space-y-6">
+    <header><h1 className="text-3xl font-bold">Order requests</h1><p>Requests are not paid sales. Pricing, shipping and prepayment are arranged outside the website.</p></header>
+    <div className="flex flex-wrap gap-4"><button className={button} aria-pressed={tab === 'orders'} onClick={() => setTab('orders')}>Requests</button><button className={button} aria-pressed={tab === 'inventory'} onClick={() => { setTab('inventory'); detail(null); }}>Product availability</button><button className={button} onClick={() => { setRefresh(n => n + 1); if (detailState?.id) detail(detailState.id, false); }}>Refresh</button></div>
+    {tab === 'orders' && <form className="flex gap-3 flex-wrap" onSubmit={e => { e.preventDefault(); filter('search', searchDraft.trim()); }}>
+      <label>Search reference, customer or phone<input maxLength={100} value={searchDraft} onChange={e => setSearchDraft(e.target.value)} className="block bg-gray-800 rounded p-2" /></label>
+      <button className={button}>Search</button>
+      <label>Request status<select aria-label="Request status" className="block bg-gray-800 p-2" value={filters.status} onChange={e => filter('status', e.target.value)}><option value="">All (including historical)</option>{Object.keys(transitions).map(s => <option key={s}>{s}</option>)}</select></label>
+      <label>Owner notification<select aria-label="Owner notification" className="block bg-gray-800 p-2" value={filters.notification} onChange={e => filter('notification', e.target.value)}><option value="">All</option><option value="attention">Needs attention / uncertain</option>{['unconfigured', 'pending', 'processing', 'failed', 'unknown', 'accepted', 'delivered'].map(s => <option key={s}>{s}</option>)}</select></label>
+    </form>}
+    {error && <p role="alert" className="text-red-300">{error} <button onClick={() => setRefresh(n => n + 1)}>Retry loading</button></p>}
+    {loading && <>
+      {!detailState?.loading && <VinylLoading compact>{tab === 'orders' ? 'Loading order requests…' : 'Loading product availability…'}</VinylLoading>}
+      <RecordSkeletons cardClass={panel} />
+    </>}
+    {!loading && !error && tab === 'orders' && !data?.orders.length && <p>No requests match these filters.</p>}
+    {tab === 'orders' && data?.orders.map(order => <article className={panel} key={order._id}>
+      <div className="flex justify-between gap-4 flex-wrap"><div><h2 className="font-bold">{order.orderNumber}</h2><p>{order.contact?.name || order.shippingAddress?.fullName || 'Historical contact not recorded'}</p><p>{new Date(order.createdAt).toLocaleString()}</p></div><button id={`staff-request-${order._id}`} className={button} onClick={() => detail(order._id)}>View request</button></div>
+      <p>Request: {order.requestStatus || `Historical ${order.orderStatus || 'unknown'} (read only)`}</p><p>Notification: {order.notification?.status || 'not recorded (historical)'}</p>
+      <p>{order.contractVersion === 2 ? `Indicative item total · ${totalsLabel(order.pricing)}. Shipping and final price to be confirmed.` : 'Historical request'}</p>
+    </article>)}
+    {tab === 'inventory' && !loading && !error && !products?.products.length && <p>No products found.</p>}
+    {tab === 'inventory' && products?.products.map(product => <article className={panel} key={product._id}><h2>{product.name}</h2><p>{product.isActive === false ? 'Disabled' : product.upcoming ? 'Upcoming' : product.inStock ? 'Accepting requests' : 'Unavailable'} · {itemPrice(product)}</p>
+      <button className={button} disabled={busy || product.isActive === false || product.upcoming} onClick={() => action(() => productAPI.setAvailability(product._id, !product.inStock))}>{product.inStock ? 'Set unavailable' : 'Allow requests'}</button>
+      {(product.isActive === false || product.upcoming) && <p>Disabled/upcoming products remain nonorderable; this control cannot activate them.</p>}
+    </article>)}
+    {pagination && <div className="flex gap-4 items-center"><button className={button} disabled={loading || page <= 1} onClick={() => setPage(page - 1)}>Previous</button><p>Page {page} of {Math.max(1, pagination.totalPages)} · {pagination.totalOrders ?? pagination.totalProducts} records</p><button className={button} disabled={loading || page >= pagination.totalPages} onClick={() => setPage(page + 1)}>Next</button></div>}
+    {detailState?.loading && <section className={panel}><VinylLoading compact>Loading request details…</VinylLoading><RecordSkeletons cardClass="gb-account-request" count={1} /></section>}
+    {detailState?.error && <p role="alert" className="text-red-300">{detailState.error} <button type="button" className="underline" onClick={() => detail(detailState.id)}>Retry request details</button></p>}
+    {selected && <article className={`${panel} space-y-4`} aria-label="Request details"><div className="flex justify-between gap-3"><h2 ref={detailHeading} tabIndex={-1} className="text-xl font-bold gb-staff-detail-heading">Request details — {selected.orderNumber}</h2><button className="gb-text-link" onClick={() => { detail(null); document.getElementById(`staff-request-${selected._id}`)?.focus(); }}>Close details</button></div>
+      <p>Customer: {selected.contact?.name || selected.shippingAddress?.fullName}</p><p>Phone: {selected.contactPhone || selected.shippingAddress?.phone || 'Not recorded'}</p><p>Preferred contact: {selected.contact?.preferredMethod || 'Not recorded'}</p>
+      {selected.contactPhone && <div className="flex gap-4 flex-wrap"><a href={`tel:${selected.contactPhone}`} className="underline">Call customer</a><a href={`https://wa.me/${selected.contactPhone.slice(1)}`} target="_blank" rel="noopener noreferrer" className="underline">Open customer WhatsApp composer</a></div>}
+      <p>Delivery: {selected.contractVersion === 2 ? Object.values(selected.delivery || {}).filter(Boolean).join(', ') || 'To be discussed' : 'Historical delivery details retained'}</p><p>Shipping: to be confirmed directly.</p>
+      <p>Final quotation and shipping are confirmed outside the site.</p>
+      {selected.items.some(item => item.deliveryRule === 'kolkata') && <p>Contains a Kolkata-only poster. Confirm that the delivery address is in Kolkata before confirming the request.</p>}
+      {selected.items.map((item, i) => <div key={i} className="border-t border-gray-700 pt-3"><p className="font-bold">{item.name} × {item.quantity}</p>
+        {item.designName && <p>Source design · {item.designName}</p>}<p>{optionLabel(item.options) || item.size}</p>{item.material && <p>{item.material}</p>}
+        <p>{itemPrice(item)}</p>{item.mode === 'custom' || item.customization ? <><p>Customization review · {item.customization || 'See supplied details'}</p>{item.printText && <p>Text to print · {item.printText}</p>}{item.preferredColor && <p>Preferred colour · {item.preferredColor}</p>}</> : <p>Original design request</p>}
+        {item.references?.map((id, index) => <button className="underline mr-3" key={id} onClick={() => download(selected._id, id)}>Download reference {index + 1} for item {i + 1}</button>)}
+      </div>)}
+      <p>Additional notes: {selected.specialInstructions || 'None'}</p>
+      <p>Request status: {selected.requestStatus || `Historical: ${selected.orderStatus}`}</p>
+      <div className="flex gap-3 flex-wrap">{(transitions[selected.requestStatus] || []).map(status => <button key={status} className={button} disabled={busy} onClick={() => action(() => orderAPI.updateStatus(selected._id, status, selected.requestStatus))}>Set {status}</button>)}</div>
+      <p>{notificationLabel(selected.notification?.status)}</p><p>Notification attempts: {selected.notification?.attempts || 0}</p>
+      {selected.notification?.nextAttemptAt && <p>Next retry eligible after: {new Date(selected.notification.nextAttemptAt).toLocaleString()}. The server enforces the retry window.</p>}
+      {selected.contractVersion === 2 && ['pending', 'unconfigured', 'processing', 'failed'].includes(selected.notification?.status) && <button className={button} disabled={busy || data?.automaticWhatsApp === false || (selected.notification?.status === 'failed' && !selected.notification.retryable)} onClick={() => action(() => orderAPI.retryNotification(selected._id), result => notificationLabel(result.order?.notification?.status))}>{data?.automaticWhatsApp === false ? 'Automatic sending unconfigured' : 'Retry eligible notification / check interrupted attempt'}</button>}
+      {selected.notification?.status === 'unknown' && <p>Do not blindly retry: reconcile the provider outcome first, or contact the customer manually.</p>}
+      {manual && <a className="block underline" href={manual} target="_blank" rel="noopener noreferrer">Open owner WhatsApp composer manually (delivery not verified)</a>}
+      <h3>Request audit history</h3>{selected.statusHistory?.map((event, i) => <p key={i}>{event.status} · {new Date(event.timestamp).toLocaleString()} · {event.actor || 'Historical actor not recorded'} {event.note}</p>)}
+      <h3>Notification history</h3>{selected.notification?.history?.map((event, i) => <p key={i}>{event.status} · {new Date(event.timestamp).toLocaleString()} · {event.actor} · {event.code}</p>)}
+    </article>}
+  </main>;
+}

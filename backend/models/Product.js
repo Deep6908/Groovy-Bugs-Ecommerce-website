@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { catalogTypes, priceTypes } from '../services/catalog.js';
 
 /**
  * @module models/Product
@@ -6,6 +7,24 @@ import mongoose from 'mongoose';
  * inventory, reviews, and dynamic sizing options. Features auto-slug generation pre-save.
  */
 const productSchema = new mongoose.Schema({
+  priceType: { type: String, enum: priceTypes, default: 'starting' },
+  priceMax: Number,
+  productType: { type: String, enum: Object.keys(catalogTypes) },
+  catalogKey: String,
+  designKey: String,
+  designName: String,
+  designKind: { type: String, enum: ['original', 'showcase', 'custom-base'] },
+  material: String,
+  imageAlt: String,
+  gallery: [{ _id: false, src: String, alt: String }],
+  variants: [{ _id: false, key: String, size: String, fit: String, color: String, fabric: String, gsm: String, quality: String, priceType: { type: String, enum: priceTypes }, price: Number, priceMax: Number }],
+  deliveryRule: { type: String, enum: ['india', 'kolkata'] },
+  collectionTags: [String],
+  displayOrder: Number,
+  publishedAt: Date,
+  favorite: Boolean,
+  customizable: { type: Boolean, default: true },
+  upcoming: { type: Boolean, default: false },
   name: {
     type: String,
     required: [true, 'Product name is required'],
@@ -19,7 +38,7 @@ const productSchema = new mongoose.Schema({
   },
   price: {
     type: Number,
-    required: [true, 'Product price is required'],
+    required: function() { return this.priceType !== 'quote'; },
     min: [0, 'Price cannot be negative']
   },
   originalPrice: {
@@ -122,6 +141,7 @@ productSchema.index({ featured: 1 });
 productSchema.index({ name: 'text', description: 'text' });
 productSchema.index({ 'rating.average': -1 });
 productSchema.index({ price: 1 });
+productSchema.index({ catalogKey: 1 }, { unique: true, sparse: true });
 
 // Virtual for discounted price
 productSchema.virtual('discountPercentage').get(function() {

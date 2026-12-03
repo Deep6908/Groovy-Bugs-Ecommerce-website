@@ -1,0 +1,22 @@
+import mongoose from 'mongoose';
+import dotenv from 'dotenv';
+import { fileURLToPath } from 'node:url';
+dotenv.config({ path: fileURLToPath(new URL('.env', import.meta.url)), quiet: true });
+mongoose.set('bufferCommands', false);
+mongoose.set('autoIndex', false);
+export function configurationErrors() {
+  const missing = ['MONGODB_URI', 'CLERK_SECRET_KEY', 'REQUEST_TOKEN_SECRET', 'FRONTEND_URL'].filter(k => !process.env[k]);
+  if (process.env.REQUEST_TOKEN_SECRET && process.env.REQUEST_TOKEN_SECRET.length < 32) missing.push('REQUEST_TOKEN_SECRET (minimum 32 characters)');
+  if (process.env.FRONTEND_URL && process.env.FRONTEND_URL.split(',').some(value => {
+    try { const u = new URL(value); return !['http:', 'https:'].includes(u.protocol) || u.origin !== value; } catch { return true; }
+  })) missing.push('FRONTEND_URL (origins only)');
+  if (process.env.WHATSAPP_TRANSPORT && process.env.WHATSAPP_TRANSPORT !== 'unconfigured') missing.push('WHATSAPP_TRANSPORT (provider not implemented)');
+  return missing;
+}
+let connecting;
+export async function ensureConnection() {
+  if (configurationErrors().length) throw new Error('Required configuration unavailable');
+  if (mongoose.connection.readyState === 1) return;
+  if (!connecting) connecting = mongoose.connect(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 5000, maxPoolSize: 5, autoIndex: false }).catch(() => { connecting = null; throw new Error('Database unavailable'); });
+  await connecting;
+}

@@ -6,22 +6,27 @@ const ToteBagsPage = () => {
   // Local state for products and loading status
   const [toteBagProducts, setToteBagProducts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
 
   // useEffect to fetch data when the component mounts
   useEffect(() => {
     const fetchToteBags = async () => {
+      setLoading(true); setError('');
       try {
         const products = await productAPI.getByCategory("Tote Bags"); // Fetch specifically for 'Tote Bags'
         setToteBagProducts(products);
       } catch (err) {
-        console.error("Failed to fetch Tote Bags:", err);
+        setError('Products could not load. Please retry.');
       } finally {
         setLoading(false);
       }
     };
 
     fetchToteBags();
-  }, []); // Empty dependency array means this runs once on mount
+  }, [attempt]); // Empty dependency array means this runs once on mount
+
+  if (error) return <div className="text-white p-12" role="alert">{error} <button onClick={() => setAttempt(n => n + 1)}>Retry catalog</button></div>;
 
   if (loading) {
     return (

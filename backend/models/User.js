@@ -75,12 +75,7 @@ const userSchema = new mongoose.Schema({
     trim: true,
     lowercase: true
   },
-  password: {
-    type: String,
-    required: function() {
-      return !this.clerkId; // Password required only for non-Clerk users
-    }
-  },
+  password: { type: String, select: false },
   firstName: {
     type: String,
     required: true,
@@ -88,7 +83,7 @@ const userSchema = new mongoose.Schema({
   },
   lastName: {
     type: String,
-    required: true,
+    default: '',
     trim: true
   },
   phone: {

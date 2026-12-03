@@ -11,10 +11,6 @@ const HeroSlider = () => {
   const [index, setIndex] = useState(0);
   const timeoutRef = useRef(null);
 
-  const goTo = (i) => setIndex(i);
-  const prev = () =>
-    setIndex((prev) => (prev - 1 + images.length) % images.length);
-  const next = () => setIndex((prev) => (prev + 1) % images.length);
 
   useEffect(() => {
     timeoutRef.current = setTimeout(() => {

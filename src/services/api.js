@@ -1,211 +1,61 @@
 import axios from 'axios';
-
-// Use empty string for dev (Vite proxies /api to backend). Set VITE_API_BASE_URL for production.
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
-
-const api = axios.create({
-  baseURL: API_BASE_URL,
-  headers: {
-    'Content-Type': 'application/json',
-  },
-});
-
-/**
- * Bug 10 fix: Dynamic token injection pattern.
- *
- * Previously, the interceptor read `clerk-token` from localStorage which is a stale
- * snapshot — Clerk tokens expire (~1 hour) and the copy in localStorage goes stale.
- * This caused silent 401 errors on all authenticated API calls after ~1 hour.
- *
- * Fix: CartContext/ClerkSync call `setTokenGetter(getToken)` to register Clerk's
- * `getToken` function here. The interceptor then calls it on every request, always
- * getting a fresh, valid JWT.
- */
-let _getToken = null;
-
-export const setTokenGetter = (fn) => {
-  _getToken = fn;
-};
-
-// Add auth token to every request — always fresh via Clerk's getToken()
-api.interceptors.request.use(async (config) => {
-  try {
-    if (_getToken) {
-      const token = await _getToken();
-      if (token) {
-        config.headers.Authorization = `Bearer ${token}`;
-      }
-    }
-  } catch (err) {
-    // If token fetch fails, proceed without auth header (public routes still work)
-    console.warn('[api] Could not retrieve auth token:', err.message);
+const api = axios.create({ baseURL: import.meta.env.VITE_API_BASE_URL || '', timeout: 20000, headers: { 'Content-Type': 'application/json' } });
+let session = { getter: null, userId: null, generation: 0 };
+export function setTokenGetter(getter, userId = null) { session = { getter, userId, generation: session.generation + 1 }; }
+api.interceptors.request.use(async config => {
+  const current = session; config.sessionGeneration = current.generation;
+  if (current.getter && config.auth !== false) {
+    const token = await current.getter();
+    if (current.generation !== session.generation) throw new axios.CanceledError('Account changed');
+    if (token) config.headers.Authorization = `Bearer ${token}`;
   }
   return config;
 });
-
-// Response interceptor: normalise 401 errors for easy handling across the app
-api.interceptors.response.use(
-  (response) => response,
-  (error) => {
-    if (error.response?.status === 401) {
-      console.warn('[api] 401 Unauthorized — token may be expired or missing.');
-    }
-    return Promise.reject(error);
-  }
-);
-
-// Products API
+api.interceptors.response.use(response => {
+  if (response.config.auth !== false && response.config.sessionGeneration !== session.generation) throw new axios.CanceledError('Account changed');
+  return response;
+});
+export const errorMessage = error => error?.response?.data?.message || (error?.code === 'ECONNABORTED' ? 'The response timed out. Retry to recover the same saved request.' : 'Service unavailable. Please retry.');
 export const productAPI = {
-  getAll: async (params = {}) => {
-    const response = await api.get('/api/products', { params });
-    return response.data;
-  },
-
-  getAllAdmin: async () => {
-    const response = await api.get('/api/products/admin/all');
-    return response.data;
-  },
-
-  getById: async (id) => {
-    const response = await api.get(`/api/products/${id}`);
-    return response.data;
-  },
-
-  getByCategory: async (category) => {
-    const response = await api.get(`/api/products/category/${category}`);
-    return response.data;
-  },
-
-  getFeatured: async () => {
-    const response = await api.get('/api/products/featured');
-    return response.data;
-  },
-
-  create: async (productData) => {
-    const response = await api.post('/api/products', productData);
-    return response.data;
-  },
-
-  update: async (id, productData) => {
-    const response = await api.put(`/api/products/${id}`, productData);
-    return response.data;
-  },
-
-  delete: async (id) => {
-    const response = await api.delete(`/api/products/${id}`);
-    return response.data;
-  },
-
-  // Admin: toggle inStock without code changes
-  toggleStock: async (id) => {
-    const response = await api.patch(`/api/products/${id}/stock`);
-    return response.data;
-  }
+  getAll: async (params = {}, signal) => (await api.get('/api/products', { params, signal, auth: false })).data,
+  getFeatured: async () => (await api.get('/api/products/featured')).data,
+  getByCategory: async category => (await api.get(`/api/products/category/${encodeURIComponent(category)}`)).data,
+  getById: async (id, signal) => (await api.get(`/api/products/${encodeURIComponent(id)}`, { signal, auth: false })).data,
+  getFacets: async (params, signal) => (await api.get('/api/products/facets', { params, signal, auth: false })).data,
+  getAllAdmin: async (params = {}, signal) => (await api.get('/api/products/admin/all', { params, signal })).data,
+  setAvailability: async (id, inStock) => (await api.patch(`/api/products/${id}/stock`, { inStock })).data,
 };
-
-// Cart API
+let guestSessionRequest;
+export async function getGuestSession() {
+  const existing = sessionStorage.getItem('groovy-guest-session');
+  if (existing) return existing;
+  guestSessionRequest ??= orderAPI.guestSession().then(({ guestToken }) => {
+    sessionStorage.setItem('groovy-guest-session', guestToken);
+    return guestToken;
+  }).finally(() => { guestSessionRequest = undefined; });
+  return guestSessionRequest;
+}
+export const referenceAPI = {
+  capabilities: async signal => (await api.get('/api/references', { signal, auth: false })).data,
+  upload: async (file, guestToken, signal, onUploadProgress) => (await api.post('/api/references', file, { signal, onUploadProgress, headers: { 'Content-Type': file.type, ...(guestToken ? { 'X-Guest-Token': guestToken } : {}) } })).data,
+  get: async (orderId, id) => (await api.get(`/api/references/${orderId}/${id}`, { responseType: 'blob' })).data,
+};
 export const cartAPI = {
-  getCart: async (userId) => {
-    const response = await api.get(`/api/cart/${userId}`);
-    return response.data;
-  },
-
-  updateCart: async (userId, items) => {
-    const response = await api.put(`/api/cart/${userId}`, { items });
-    return response.data;
-  },
-
-  updateCartDetails: async (userId, detailsToUpdate) => {
-    const response = await api.patch(`/api/cart/${userId}/details`, detailsToUpdate);
-    return response.data;
-  },
-
-  addToCart: async (userId, productId, quantity = 1, size, customization) => {
-    const response = await api.post(`/api/cart/${userId}/add`, {
-      productId,
-      quantity,
-      size,
-      customization,
-    });
-    return response.data;
-  },
-
-  removeFromCart: async (userId, itemId) => {
-    const response = await api.delete(`/api/cart/${userId}/remove/${itemId}`);
-    return response.data;
-  },
-
-  clearCart: async (userId) => {
-    const response = await api.delete(`/api/cart/${userId}/clear`);
-    return response.data;
-  }
+  getCart: async (id, signal) => (await api.get(`/api/cart/${id}`, { signal })).data,
+  updateCart: async (id, items, revision) => (await api.put(`/api/cart/${id}`, { items, revision })).data,
 };
-
-// Orders API
 export const orderAPI = {
-  create: async (orderData) => {
-    const response = await api.post('/api/orders', orderData);
-    return response.data;
-  },
-
-  // UX 1: Creates a pending WhatsApp order + returns orderNumber
-  createWhatsApp: async (orderData) => {
-    const response = await api.post('/api/orders/whatsapp', orderData);
-    return response.data;
-  },
-
-  getByUserId: async (userId, params = {}) => {
-    const response = await api.get(`/api/orders/user/${userId}`, { params });
-    return response.data;
-  },
-
-  getById: async (orderId) => {
-    const response = await api.get(`/api/orders/${orderId}`);
-    return response.data;
-  },
-
-  updateStatus: async (orderId, status, note) => {
-    const response = await api.put(`/api/orders/${orderId}/status`, { status, note });
-    return response.data;
-  },
-
-  getAll: async (params = {}) => {
-    const response = await api.get('/api/orders', { params });
-    return response.data;
-  }
+  guestSession: async () => (await api.post('/api/orders/guest-session', {}, { auth: false })).data,
+  createRequest: async (payload, key, guestToken) => (await api.post('/api/orders', payload, { headers: { 'Idempotency-Key': key, ...(guestToken ? { 'X-Guest-Token': guestToken } : {}) } })).data,
+  getById: async (id, requestToken, signal) => (await api.get(`/api/orders/${id}`, { headers: requestToken ? { 'X-Request-Token': requestToken } : {}, signal })).data,
+  getByUserId: async (id, params = {}) => (await api.get(`/api/orders/user/${id}`, { params })).data,
+  getAll: async (params = {}, signal) => (await api.get('/api/orders', { params, signal })).data,
+  updateStatus: async (id, status, expectedStatus, note = '') => (await api.put(`/api/orders/${id}/status`, { status, expectedStatus, note })).data,
+  retryNotification: async id => (await api.post(`/api/orders/${id}/notification-retry`, {})).data,
 };
-
-// Users API
 export const userAPI = {
-  getProfileDetails: async (clerkId) => {
-    const response = await api.get(`/api/users/profile-details/${clerkId}`);
-    return response.data;
-  },
-
-  create: async (userData) => {
-    const response = await api.post('/api/users', userData);
-    return response.data;
-  },
-
-  getById: async (userId) => {
-    const response = await api.get(`/api/users/${userId}`);
-    return response.data;
-  },
-
-  getByClerkId: async (clerkId) => {
-    const response = await api.get(`/api/users/clerk/${clerkId}`);
-    return response.data;
-  },
-
-  update: async (userId, userData) => {
-    const response = await api.put(`/api/users/${userId}`, userData);
-    return response.data;
-  },
-
-  completeProfile: async (profileData) => {
-    const response = await api.post('/api/users/profile-details', profileData);
-    return response.data;
-  }
+  sync: async () => (await api.post('/api/users/clerk-sync', {})).data,
+  me: async signal => (await api.get('/api/auth/me', { signal })).data,
+  completeProfile: async profile => (await api.post('/api/users/profile-details', profile)).data,
 };
-
 export default api;

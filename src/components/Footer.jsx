@@ -1,75 +1,43 @@
 import React, { useRef, useState } from "react";
-// --- CHANGE 1: Import from the new, correct package ---
 import emailjs from '@emailjs/browser'; 
-import { toast } from 'react-toastify';
 import { FaFacebookF, FaInstagram, FaPinterestP } from 'react-icons/fa';
 import { IoSend } from 'react-icons/io5';
 
-// A. THE SLEEK CONTACT FORM COMPONENT (Now using @emailjs/browser)
-const ContactForm = () => {
+export const ContactForm = () => {
   const form = useRef();
-  const [status, setStatus] = useState('idle'); // 'idle', 'sending', 'success', 'error'
-  
-  const sendEmail = (e) => {
-    e.preventDefault();
+  const sending = useRef(false);
+  const [status, setStatus] = useState('idle');
+
+  async function sendEmail(event) {
+    event.preventDefault();
+    if (sending.current || !serviceID || !templateID2 || !publicKey) return;
+    sending.current = true;
     setStatus('sending');
+    try {
+      await emailjs.sendForm(serviceID, templateID2, form.current, { publicKey });
+      form.current?.reset();
+      setStatus('success');
+    } catch { setStatus('error'); }
+    finally { sending.current = false; }
+  }
 
-    // --- IMPORTANT: Replace with your actual Email.js IDs ---
-    const serviceID = import.meta.env.VITE_EMAILJS_SERVICE_ID;
-    const templateID2 = import.meta.env.VITE_EMAILJS_TEMPLATE_ID2;
-    const publicKey = import.meta.env.VITE_EMAILJS_PUBLIC_KEY;
-    // ----------------------------------------------------
+  if (!serviceID || !templateID2 || !publicKey) return null;
 
-    // The sendForm method is still available in the new library and works perfectly.
-    // The signature (serviceID, templateID, form, publicKey) is correct.
-    emailjs.sendForm(serviceID, templateID2, form.current, publicKey)
-      .then((result) => {
-          console.log('SUCCESS!', result.text);
-          toast.success("Thanks for your message! We'll be in touch soon.", { theme: 'dark' });
-          setStatus('success');
-          form.current.reset();
-      }, (error) => {
-          console.log('FAILED...', error.text);
-          toast.error("Oops! Something went wrong. Please try again.", { theme: 'dark' });
-          setStatus('error');
-      });
-  };
-
-  return (
-    <div className="border-t border-purple-900/50 mt-12 pt-10">
-      <h3 className="font-display text-2xl text-center font-bold uppercase mb-6 tracking-wider text-white">
-        Get In Touch
-      </h3>
-      <form
-        ref={form}
-        onSubmit={sendEmail}
-        className="flex flex-col md:flex-row items-center gap-4 max-w-3xl mx-auto"
-      >
-        <input
-          type="email"
-          name="user_email" // This 'name' must match the variable in your EmailJS template, e.g., {{user_email}}
-          placeholder="Your Email Address"
-          required
-          className="font-mono text-sm w-full flex-1 p-3 bg-[#23102e] border-2 border-transparent rounded-lg focus:outline-none focus:border-purple-600 transition-all"
-        />
-        <input
-          type="text"
-          name="message" // This 'name' must match the variable in your EmailJS template, e.g., {{message}}
-          placeholder="Your Message..."
-          required
-          className="font-mono text-sm w-full flex-1 p-3 bg-[#23102e] border-2 border-transparent rounded-lg focus:outline-none focus:border-purple-600 transition-all"
-        />
-        <button
-          type="submit"
-          disabled={status === 'sending'}
-          className="font-mono w-full md:w-auto flex justify-center items-center gap-2 px-6 py-3 bg-purple-600 rounded-lg font-bold hover:bg-purple-700 transition-all disabled:bg-purple-900 disabled:cursor-not-allowed"
-        >
-          {status === 'sending' ? 'Sending...' : <>Send <IoSend /></>}
-        </button>
-      </form>
-    </div>
-  );
+  return <form ref={form} onSubmit={sendEmail} className="gb-request-form gb-narrow">
+    <h2>Send a message</h2>
+    <fieldset disabled={status === 'sending'}>
+      <label>Your email address<input type="email" name="user_email" autoComplete="email" maxLength={254} required /></label>
+      <label>Message<textarea name="message" rows={4} maxLength={1200} required /></label>
+    </fieldset>
+    <button type="submit" className="gb-button" disabled={status === 'sending'}>{status === 'sending' ? 'Sending…' : 'Send message'} <IoSend aria-hidden="true" /></button>
+    {status === 'success' && <p role="status">Your message was sent.</p>}
+    {status === 'error' && <p role="alert" className="gb-error">The message could not be sent. Please retry.</p>}
+  </form>;
 };
+
+const serviceID = import.meta.env.VITE_EMAILJS_SERVICE_ID;
+const templateID2 = import.meta.env.VITE_EMAILJS_TEMPLATE_ID;
+const publicKey = import.meta.env.VITE_EMAILJS_PUBLIC_KEY;
 
 
 // B. THE MAIN FOOTER COMPONENT (No changes needed here)
@@ -100,7 +68,7 @@ const Footer = () => {
               About Us
             </h3>
             <p className="font-mono text-base text-gray-300 max-w-sm mx-auto md:mx-0">
-              We're working on creating the sexiest aestheticism store. All about
+              We are working on creating the sexiest aestheticism store. All about
               New-age and Vintage room-decor.
             </p>
           </div>

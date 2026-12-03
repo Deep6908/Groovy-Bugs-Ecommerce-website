@@ -1,4 +1,6 @@
-# Groovy Bugs E-Commerce
+# Groovy Bugs order requests
+
+The storefront saves order requests for staff review. Pricing, shipping and prepayment are arranged directly with the customer. The setup and rollout instructions for the current API are in the [order request and dashboard implementation report](docs/implementation/2026-11-21-order-request-and-admin.md). The original project overview below is historical.
 
 Groovy Bugs is an open-source, full-stack e-commerce web application for selling custom accessories like posters, tees, tote bags, and more. 
 
