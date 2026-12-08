@@ -85,6 +85,13 @@ npm run dev
 # The frontend will start on http://localhost:5173
 ```
 
+
+### Staff email alerts
+
+Set the server-only `RESEND_API_KEY`, `OWNER_EMAIL_FROM`, `OWNER_EMAIL_TO`, and `STAFF_ORIGIN` in the target environment. Use a sender authorized by Resend and set `STAFF_ORIGIN` to the exact HTTPS origin of the storefront, with no path or trailing slash. For a protected preview, use the normal Vercel access flow and keep the database, Clerk identities and inbox isolated from production.
+
+A newly saved request triggers at most one email attempt. Emails contain only the request reference and a link to the protected dashboard. The dashboard lists saved requests even when a send fails or its outcome is uncertain. **Accepted by provider** shows API acceptance. Confirm inbox receipt separately.
+
 ## 🤝 Contributing
 We welcome contributions! Please review our [CONTRIBUTING.md](./CONTRIBUTING.md) guide before submitting pull requests.
 

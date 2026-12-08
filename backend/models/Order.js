@@ -123,6 +123,7 @@ const orderSchema = new mongoose.Schema({
   delivery: { city: String, state: String, postalCode: String, address: String },
   pricing: { currency: { type: String, enum: ['INR'] }, indicativeSubtotal: Number, indicativeSubtotalMax: Number, hasQuotation: Boolean, finalPrice: { type: String, enum: ['to_be_confirmed'] }, shipping: { type: String, enum: ['to_be_confirmed'] } },
   requestStatus: { type: String, enum: ['submitted', 'contacted', 'confirmed', 'declined', 'cancelled'] },
+  ownerEmailStatus: { type: String, enum: ['pending', 'accepted', 'failed', 'unknown'] },
   notification: {
     status: { type: String, enum: ['unconfigured', 'pending', 'processing', 'accepted', 'delivered', 'failed', 'unknown'] },
     attempts: { type: Number, default: 0 },
