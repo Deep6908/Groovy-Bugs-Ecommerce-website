@@ -515,3 +515,54 @@ test('a slower staff deep link cannot replace a newer request detail', async ({ 
     await expect(detail.getByText(/Customer: Newly selected request/)).toBeVisible();
   } finally { release(); }
 });
+
+test('a staff alert opens the exact request after sign-in and a sign-in reload', async ({ page, request }) => {
+  const orders = [];
+  for (const name of ['Alert target', 'Newer unrelated request']) {
+    const response = await request.post('http://127.0.0.1:5299/api/orders', {
+      headers: { Authorization: 'Bearer customer', 'Idempotency-Key': `browser-alert-${name.toLowerCase().replaceAll(' ', '-')}` },
+      data: { items: [{ productId, quantity: 1, options: { size: 'M', fit: 'Regular Fit' } }], contact: { name, phone: '+919876543210' } },
+    });
+    expect(response.status()).toBe(201);
+    orders.push((await response.json()).request);
+  }
+  const target = `/admin/orders?request=${orders[0]._id}`;
+  const drawer = page.getByRole('article', { name: 'Request details' });
+
+  await page.goto(target);
+  await expect(page).toHaveURL(/\/sign-in\?/);
+  await page.reload();
+  await page.getByRole('button', { name: 'Sign in as test admin' }).click();
+  await expect(page).toHaveURL(url => url.pathname + url.search === target);
+  await expect(drawer).toContainText(orders[0].orderNumber);
+  await expect(drawer).not.toContainText(orders[1].orderNumber);
+
+  await page.goto(`/admin/orders?request=${orders[1]._id}`);
+  await expect(drawer).toContainText(orders[1].orderNumber);
+
+  await page.goto('/admin/orders?request=000000000000000000000001');
+  await expect(page.getByRole('alert')).toContainText('Request not found');
+  await page.goto('/admin/orders?request=invalid');
+  await expect(page.getByRole('button', { name: 'Retry request details' })).toBeVisible();
+  await page.goto('/admin/orders');
+  await expect(page.getByRole('heading', { name: 'Order requests' })).toBeVisible();
+  await expect(drawer).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Test identity customer', exact: true }).click();
+  await page.goto(target);
+  await expect(page.getByRole('alert')).toHaveText('Admin access required.');
+  await expect(drawer).toHaveCount(0);
+  await expect(page.getByText(orders[0].orderNumber, { exact: true })).toHaveCount(0);
+});
+
+test('sign-in discards unsafe staff return targets and keeps the normal fallback', async ({ page }) => {
+  for (const target of ['https://example.invalid/admin/orders', '//example.invalid/admin/orders', '/admin/orders/../orders', '/admin/orders?request=%zz', '/shop']) {
+    await page.goto('/sign-in?' + new URLSearchParams({ returnTo: target }));
+    await page.getByRole('button', { name: 'Sign in as test admin' }).click();
+    await expect(page).toHaveURL('/');
+    await page.getByRole('button', { name: 'Test identity guest', exact: true }).click();
+  }
+  await page.goto('/sign-in');
+  await page.getByRole('button', { name: 'Sign in as test admin' }).click();
+  await expect(page).toHaveURL('/');
+});

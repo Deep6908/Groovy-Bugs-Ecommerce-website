@@ -17,9 +17,13 @@ import './storefront.css';
 
 export function AccountRoute({ children, admin = false }) {
   const account = useAccount();
+  const { pathname, search } = useLocation();
   if (account.status === 'loading') return admin ? <StaffLoading /> : <AccountLoading />;
   if (account.status === 'error') return <div role="alert" className="text-white p-12">{account.error} <button onClick={account.retry}>Retry account synchronization</button></div>;
-  if (!account.user) return <Navigate to="/sign-in" replace />;
+  if (!account.user) {
+    const signInSearch = admin ? '?' + new URLSearchParams({ returnTo: pathname + search }) : '';
+    return <Navigate to={{ pathname: '/sign-in', search: signInSearch }} replace />;
+  }
   if (admin && account.user.role !== 'admin') return <p role="alert" className="text-white p-12">Admin access required.</p>;
   return <React.Fragment key={account.identity}>{children}</React.Fragment>;
 }
