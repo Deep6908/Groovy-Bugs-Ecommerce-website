@@ -8,5 +8,10 @@ export const useUser = () => ({ isLoaded: true, user: { firstName: 'Synthetic', 
 export const useClerk = () => ({ openSignIn() {} });
 export function UserButton() { return <span>Test account</span>; }
 export function SignInButton({ children }) { return children; }
-export function SignIn() { return <p>Test identity login fixture</p>; }
+export function SignIn({ forceRedirectUrl, fallbackRedirectUrl }) {
+  return <button type="button" onClick={() => {
+    sessionStorage.setItem('fixture-role', 'admin');
+    window.location.assign(forceRedirectUrl || fallbackRedirectUrl || '/');
+  }}>Sign in as test admin</button>;
+}
 export function SignUp() { return <p>Test identity signup fixture</p>; }
