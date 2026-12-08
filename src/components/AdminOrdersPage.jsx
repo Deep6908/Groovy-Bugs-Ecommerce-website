@@ -10,6 +10,7 @@ import { RecordSkeletons } from './LoadingSkeletons';
 const transitions = { submitted: ['contacted', 'declined', 'cancelled'], contacted: ['confirmed', 'declined', 'cancelled'], confirmed: ['cancelled'], declined: [], cancelled: [] };
 const panel = 'gb-staff-panel';
 const button = 'gb-button gb-outline';
+const emailLabels = { pending: 'Pending', accepted: 'Accepted by provider', failed: 'Failed', unknown: 'Outcome uncertain' };
 
 export function StaffLoading() {
   return <main id="main-content" tabIndex={-1} className="gb-wrap gb-section gb-staff">
@@ -22,7 +23,7 @@ export function StaffLoading() {
 export default function AdminOrdersPage() {
   const account = useAccount(); const [query] = useSearchParams();
   const [tab, setTab] = useState('orders'); const [searchDraft, setSearchDraft] = useState('');
-  const [filters, setFilters] = useState({ search: '', status: '', notification: '', page: 1 });
+  const [filters, setFilters] = useState({ search: '', status: '', notification: '', emailAlert: '', page: 1 });
   const [productPage, setProductPage] = useState(1);
   const [data, setData] = useState(null); const [products, setProducts] = useState(null);
   const [selected, setSelected] = useState(null); const [manual, setManual] = useState(null);
@@ -34,7 +35,9 @@ export default function AdminOrdersPage() {
   useEffect(() => {
     const controller = new AbortController(); setData(null); setProducts(null); setError(''); setLoading(true);
     if (account.user?.role !== 'admin') return () => controller.abort();
-    const request = tab === 'orders' ? orderAPI.getAll({ ...filters, limit: 20 }, controller.signal) : productAPI.getAllAdmin({ page: productPage, limit: 20 }, controller.signal);
+    const { emailAlert, ...requestFilters } = filters;
+    if (emailAlert) requestFilters.emailAlert = emailAlert;
+    const request = tab === 'orders' ? orderAPI.getAll({ ...requestFilters, limit: 20 }, controller.signal) : productAPI.getAllAdmin({ page: productPage, limit: 20 }, controller.signal);
     request.then(value => { if (!controller.signal.aborted) (tab === 'orders' ? setData : setProducts)(value); })
       .catch(failure => { if (!controller.signal.aborted) setError(errorMessage(failure)); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
@@ -92,11 +95,13 @@ export default function AdminOrdersPage() {
   return <main id="main-content" className="gb-wrap gb-section gb-staff space-y-6">
     <header><h1 className="text-3xl font-bold">Order requests</h1><p>Requests are not paid sales. Pricing, shipping and prepayment are arranged outside the website.</p></header>
     <div className="flex flex-wrap gap-4"><button className={button} aria-pressed={tab === 'orders'} onClick={() => setTab('orders')}>Requests</button><button className={button} aria-pressed={tab === 'inventory'} onClick={() => { setTab('inventory'); detail(null); }}>Product availability</button><button className={button} onClick={() => { setRefresh(n => n + 1); if (detailState?.id) detail(detailState.id, false); }}>Refresh</button></div>
+    {tab === 'orders' && data && <p>{data.automaticOwnerEmail ? 'Email alerts are configured for new requests.' : 'Automatic staff email is off. New requests still appear here.'}</p>}
     {tab === 'orders' && <form className="flex gap-3 flex-wrap" onSubmit={e => { e.preventDefault(); filter('search', searchDraft.trim()); }}>
       <label>Search reference, customer or phone<input maxLength={100} value={searchDraft} onChange={e => setSearchDraft(e.target.value)} className="block bg-gray-800 rounded p-2" /></label>
       <button className={button}>Search</button>
       <label>Request status<select aria-label="Request status" className="block bg-gray-800 p-2" value={filters.status} onChange={e => filter('status', e.target.value)}><option value="">All (including historical)</option>{Object.keys(transitions).map(s => <option key={s}>{s}</option>)}</select></label>
       <label>Owner notification<select aria-label="Owner notification" className="block bg-gray-800 p-2" value={filters.notification} onChange={e => filter('notification', e.target.value)}><option value="">All</option><option value="attention">Needs attention / uncertain</option>{['unconfigured', 'pending', 'processing', 'failed', 'unknown', 'accepted', 'delivered'].map(s => <option key={s}>{s}</option>)}</select></label>
+      <label>Email alert status<select className="block bg-gray-800 p-2" value={filters.emailAlert} onChange={e => filter('emailAlert', e.target.value)}><option value="">All email alerts</option><option value="attention">Needs attention</option>{Object.entries(emailLabels).map(([status, label]) => <option key={status} value={status}>{label}</option>)}</select></label>
     </form>}
     {error && <p role="alert" className="text-red-300">{error} <button onClick={() => setRefresh(n => n + 1)}>Retry loading</button></p>}
     {loading && <>
@@ -107,6 +112,7 @@ export default function AdminOrdersPage() {
     {tab === 'orders' && data?.orders.map(order => <article className={panel} key={order._id}>
       <div className="flex justify-between gap-4 flex-wrap"><div><h2 className="font-bold">{order.orderNumber}</h2><p>{order.contact?.name || order.shippingAddress?.fullName || 'Historical contact not recorded'}</p><p>{new Date(order.createdAt).toLocaleString()}</p></div><button id={`staff-request-${order._id}`} className={button} onClick={() => detail(order._id)}>View request</button></div>
       <p>Request: {order.requestStatus || `Historical ${order.orderStatus || 'unknown'} (read only)`}</p><p>Notification: {order.notification?.status || 'not recorded (historical)'}</p>
+      <p>Staff email: {emailLabels[order.ownerEmailStatus] || 'Not recorded'}</p>
       <p>{order.contractVersion === 2 ? `Indicative item total · ${totalsLabel(order.pricing)}. Shipping and final price to be confirmed.` : 'Historical request'}</p>
     </article>)}
     {tab === 'inventory' && !loading && !error && !products?.products.length && <p>No products found.</p>}
@@ -131,6 +137,7 @@ export default function AdminOrdersPage() {
       <p>Additional notes: {selected.specialInstructions || 'None'}</p>
       <p>Request status: {selected.requestStatus || `Historical: ${selected.orderStatus}`}</p>
       <div className="flex gap-3 flex-wrap">{(transitions[selected.requestStatus] || []).map(status => <button key={status} className={button} disabled={busy} onClick={() => action(() => orderAPI.updateStatus(selected._id, status, selected.requestStatus))}>Set {status}</button>)}</div>
+      <p>Staff email: {emailLabels[selected.ownerEmailStatus] || 'Not recorded'}. {selected.ownerEmailStatus === 'accepted' && 'Inbox delivery is unverified.'}</p>
       <p>{notificationLabel(selected.notification?.status)}</p><p>Notification attempts: {selected.notification?.attempts || 0}</p>
       {selected.notification?.nextAttemptAt && <p>Next retry eligible after: {new Date(selected.notification.nextAttemptAt).toLocaleString()}. The server enforces the retry window.</p>}
       {selected.contractVersion === 2 && ['pending', 'unconfigured', 'processing', 'failed'].includes(selected.notification?.status) && <button className={button} disabled={busy || data?.automaticWhatsApp === false || (selected.notification?.status === 'failed' && !selected.notification.retryable)} onClick={() => action(() => orderAPI.retryNotification(selected._id), result => notificationLabel(result.order?.notification?.status))}>{data?.automaticWhatsApp === false ? 'Automatic sending unconfigured' : 'Retry eligible notification / check interrupted attempt'}</button>}

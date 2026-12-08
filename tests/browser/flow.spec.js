@@ -526,7 +526,14 @@ test('a staff alert opens the exact request after sign-in and a sign-in reload',
     expect(response.status()).toBe(201);
     orders.push((await response.json()).request);
   }
-  const target = `/admin/orders?request=${orders[0]._id}`;
+  const emails = await (await request.get('http://127.0.0.1:5299/__test/staff-emails')).json();
+  expect(emails).toHaveLength(2);
+  const [email] = emails.filter(message => message.subject.endsWith(orders[0].orderNumber));
+  expect(emails.filter(message => message.subject === email.subject)).toHaveLength(1);
+  const link = new URL(email.text.trim().split('\n').at(-1));
+  expect(link.origin).toBe('https://store.example.invalid');
+  const target = link.pathname + link.search;
+  expect(target).toBe(`/admin/orders?request=${orders[0]._id}`);
   const drawer = page.getByRole('article', { name: 'Request details' });
 
   await page.goto(target);
@@ -536,6 +543,9 @@ test('a staff alert opens the exact request after sign-in and a sign-in reload',
   await expect(page).toHaveURL(url => url.pathname + url.search === target);
   await expect(drawer).toContainText(orders[0].orderNumber);
   await expect(drawer).not.toContainText(orders[1].orderNumber);
+  await expect(drawer).toContainText('Accepted by provider. Inbox delivery is unverified.');
+  await page.getByLabel('Email alert status').selectOption('accepted');
+  await expect(page.getByRole('heading', { name: orders[0].orderNumber, exact: true })).toBeVisible();
 
   await page.goto(`/admin/orders?request=${orders[1]._id}`);
   await expect(drawer).toContainText(orders[1].orderNumber);

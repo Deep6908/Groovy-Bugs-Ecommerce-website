@@ -6,6 +6,7 @@ import rateLimit from 'express-rate-limit';
 import { createAuth } from './middleware/auth.js';
 import { accessService } from './services/requestAccess.js';
 import { notificationService } from './services/notifications.js';
+import { ownerEmailService } from './services/ownerEmail.js';
 import { configurationErrors } from './runtime.js';
 import products from './routes/products.js';
 import cart from './routes/cart.js';
@@ -24,6 +25,7 @@ export function createApp(options = {}) {
   app.locals.auth = createAuth(options.identity);
   app.locals.access = accessService(options.requestSecret);
   app.locals.notifications = notificationService(options.notification);
+  app.locals.ownerEmail = ownerEmailService(options.ownerEmail);
   app.locals.references = referenceService(options.referenceStorage);
   app.use(helmet({ contentSecurityPolicy: false, referrerPolicy: { policy: 'no-referrer' } }));
   app.use('/api', (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
