@@ -1,0 +1,124 @@
+.gb-story-hero {
+  overflow: hidden;
+  border-bottom: 1px solid var(--gb-line);
+  background: radial-gradient(ellipse at 84% 74%, #34202b, transparent 68%), var(--gb-ink);
+}
+
+.gb-story-hero-inner {
+  display: grid;
+  grid-template-columns: minmax(0, .84fr) minmax(0, 1.16fr);
+  align-items: center;
+  gap: clamp(2rem, 4vw, 4rem);
+  padding-block: clamp(2.75rem, 6vw, 5.75rem);
+}
+
+.gb-story-opening .gb-kicker { color: var(--gb-focus); }
+.gb-store .gb-story-opening h1 {
+  margin-block: .7rem 1.15rem;
+  font-size: clamp(2.35rem, 4.4vw, 4.4rem);
+  line-height: 1;
+  text-transform: uppercase;
+}
+.gb-story-opening h1 span { display: block; color: var(--gb-dusty-pink); }
+.gb-story-opening > p:last-child,
+.gb-story-section-heading > p,
+.gb-story-team-copy > p {
+  max-width: 34rem;
+  font-size: clamp(1rem, 1.55vw, 1.13rem);
+  line-height: 1.65;
+}
+.gb-story-opening > p:last-child,
+.gb-story-section-heading > p { color: var(--gb-muted); }
+
+.gb-story-photo { min-width: 0; margin: 0; }
+.gb-story-photo img { display: block; width: 100%; height: auto; background: var(--gb-raised); }
+.gb-story-photo figcaption {
+  padding: .7rem .2rem 0;
+  font: 700 .77rem/1.4 var(--gb-mono);
+  letter-spacing: .04em;
+}
+.gb-story-photo--outdoor-stall {
+  position: relative;
+  padding: .65rem .65rem .85rem;
+  color: var(--gb-ink);
+  background: var(--gb-paper);
+  box-shadow: .5rem .6rem 0 var(--gb-action);
+  rotate: 1.25deg;
+}
+.gb-story-photo--outdoor-stall::before {
+  content: '';
+  position: absolute;
+  top: -.42rem;
+  left: 15%;
+  width: 4.5rem;
+  height: 1.1rem;
+  background: #e7c486c9;
+  rotate: -7deg;
+}
+
+.gb-story-section-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: end;
+  gap: .65rem 2rem;
+  margin-bottom: 1.35rem;
+}
+.gb-store .gb-story h2 { font-size: clamp(2.1rem, 4vw, 3.6rem); }
+.gb-story-contact-sheet {
+  display: grid;
+  grid-template-columns: minmax(0, 2.5fr) repeat(2, minmax(0, 1fr));
+  gap: .65rem;
+  padding: .65rem;
+  border-block: 1px solid var(--gb-control);
+  background: var(--gb-surface);
+}
+.gb-story-contact-sheet img { aspect-ratio: 3 / 4; object-fit: cover; object-position: center bottom; }
+.gb-story-contact-sheet .gb-story-photo--campus-table img { aspect-ratio: 15 / 8; object-position: center; }
+.gb-story-contact-sheet figcaption { color: var(--gb-muted); }
+
+.gb-story-team {
+  color: #201921;
+  background: #e9dfce;
+  border-top: .4rem solid var(--gb-action);
+}
+.gb-story-team-inner {
+  display: grid;
+  grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr);
+  align-items: center;
+  gap: clamp(1.5rem, 5vw, 4.5rem);
+}
+.gb-story-team-copy > p { margin-top: .85rem; }
+.gb-story-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem 1.15rem; margin-top: 1.25rem; }
+.gb-story-actions .gb-text-link { display: inline-flex; align-items: center; min-height: 44px; }
+.gb-story-actions :is(a, button):focus-visible { outline-color: #692b82; }
+.gb-story-team-photos {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: clamp(.6rem, 2vw, 1.5rem);
+}
+.gb-story-team-photos .gb-story-photo {
+  padding: .5rem .5rem .75rem;
+  background: #fbf3e7;
+  border: 1px solid #c7b9a9;
+  box-shadow: .2rem .3rem .8rem #35212524;
+}
+.gb-story-team-photos img { aspect-ratio: 4 / 5; object-fit: cover; }
+.gb-story-photo--team-at-stall { rotate: -2deg; }
+.gb-story-photo--team-snapshot { margin-top: 1.65rem; rotate: 2deg; }
+.gb-story-photo--team-snapshot img { object-position: center 73%; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .gb-story-photo--outdoor-stall { animation: gb-story-print-in 370ms var(--gb-reveal-ease) both; }
+}
+@keyframes gb-story-print-in {
+  from { opacity: .65; transform: translateY(.65rem) rotate(-2deg); }
+}
+
+@media (max-width: 760px) {
+  .gb-story-hero-inner, .gb-story-team-inner { grid-template-columns: minmax(0, 1fr); }
+  .gb-store .gb-story-opening h1 { font-size: clamp(2.55rem, 9.5vw, 4.8rem); }
+  .gb-story-contact-sheet { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gb-story-photo--campus-table { grid-column: 1 / -1; }
+}

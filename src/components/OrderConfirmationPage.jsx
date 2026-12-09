@@ -8,10 +8,10 @@ import { RecordSkeletons, SkeletonLine } from './LoadingSkeletons';
 export const notificationLabel = status => ({ unconfigured: 'Automatic WhatsApp sending is unconfigured.', pending: 'Owner notification is pending.', processing: 'Notification outcome is being checked.', accepted: 'The provider accepted the notification. Delivery is not verified.', delivered: 'Notification delivery was verified.', failed: 'Owner notification failed. Your request remains saved.', unknown: 'Notification outcome is uncertain. Your request remains saved.' }[status] || 'Notification state is unavailable for this historical record.');
 export default function OrderConfirmationPage() {
   const { orderId } = useParams(); const account = useAccount();
-  const [state, setState] = useState({}); const [retry, setRetry] = useState(0); const [opened, setOpened] = useState(false);
+  const [state, setState] = useState({}); const [retry, setRetry] = useState(0);
   const [copyStatus, setCopyStatus] = useState('');
   useEffect(() => {
-    const controller = new AbortController(); setState({}); setOpened(false); setCopyStatus('');
+    const controller = new AbortController(); setState({}); setCopyStatus('');
     if (account.status !== 'ready') return () => controller.abort();
     orderAPI.getById(orderId, sessionStorage.getItem(`request-access:${orderId}`), controller.signal)
       .then(data => {
@@ -36,12 +36,13 @@ export default function OrderConfirmationPage() {
   return <main id="main-content" tabIndex={-1} className="gb-wrap gb-section gb-narrow space-y-5"><div className="gb-saved-heading"><GrooveBug saved /><h1>Request saved</h1></div>
     <p>Your request is saved. Our team will confirm availability, customization details, the final price and shipping charges before sharing payment instructions.</p>
     <section className="gb-request-reference" aria-label="Request reference">
-      <p>Reference: <strong>{order.orderNumber}</strong></p><button type="button" className="gb-button gb-outline" onClick={copyReference}>Copy reference</button>
-      {copyStatus && <p role="status">{copyStatus}</p>}
       {state.manualWhatsAppUrl && <div className="gb-share-request">
-        <a className="gb-button" href={state.manualWhatsAppUrl} target="_blank" rel="noopener noreferrer" onClick={() => setOpened(true)}>Share this request on WhatsApp</a>
-        <p className="gb-muted" role="status">{opened ? 'Press Send in WhatsApp to finish sharing.' : 'Recommended for following up with our team.'}</p>
+        <a className="gb-button" href={state.manualWhatsAppUrl} target="_blank" rel="noopener noreferrer" aria-describedby="request-whatsapp-instructions">Send request on WhatsApp</a>
+        <p id="request-whatsapp-instructions" className="gb-muted">Press <strong>Send</strong> in WhatsApp to share your request with us.</p>
       </div>}
+      <p>Reference: <strong>{order.orderNumber}</strong></p>
+      <button type="button" className="gb-button gb-outline" onClick={copyReference}>Copy reference</button>
+      {copyStatus && <p role="status">{copyStatus}</p>}
     </section>
     {order.items.map((item, i) => <article className="gb-cart-item" key={i}><h2>{catalogTitle(item, true)} × {item.quantity}</h2><p>{optionLabel(item.options) || item.size}</p><p>{itemPrice(item)}</p>{item.mode === 'custom' && <p>Customization review pending{item.customization ? ` · ${item.customization}` : ''}{item.referenceCount ? ` · ${item.referenceCount} reference image(s)` : ''}</p>}</article>)}
     {order.pricing && <p className="gb-price">Estimated item subtotal · {totalsLabel(order.pricing)}</p>}

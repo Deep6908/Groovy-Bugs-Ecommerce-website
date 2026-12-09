@@ -1,0 +1,118 @@
+.gb-contact {
+  display: grid;
+  grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr);
+  grid-template-areas: "intro note" "postcard note";
+  grid-template-rows: auto 1fr;
+  gap: 1.45rem clamp(1.65rem, 4vw, 3.5rem);
+  align-items: start;
+  padding-block: clamp(2.25rem, 7vw, 6rem);
+}
+.gb-contact-intro { grid-area: intro; padding-top: clamp(.25rem, 2vw, 1.5rem); }
+.gb-contact-intro .gb-kicker { color: var(--gb-focus); }
+.gb-store .gb-contact-intro h1 {
+  margin-block: .85rem 1.15rem;
+  font-size: clamp(2.55rem, 4.3vw, 4.4rem);
+  text-transform: uppercase;
+}
+.gb-contact-intro > p:last-of-type { max-width: 29rem; color: var(--gb-muted); font-size: 1.07rem; line-height: 1.65; }
+.gb-contact-postcard {
+  --gb-contact-postcard-width: min(62%, 23rem);
+  grid-area: postcard;
+  justify-self: start;
+  width: var(--gb-contact-postcard-width);
+  margin: .35rem 0 .65rem;
+  margin-inline-start: calc(39% - var(--gb-contact-postcard-width) / 2);
+  padding: .6rem;
+  color: #30252a;
+  background: #eee2cc;
+  border: 1px solid #c7afa0;
+  box-shadow: .4rem .46rem 0 var(--gb-action), .7rem .9rem 1.5rem #0006;
+  transform-origin: left center;
+}
+.gb-contact-stall-photo {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 6 / 5;
+  object-fit: cover;
+  object-position: center 10%;
+  background: #c7afa0;
+}
+.gb-contact-postcard figcaption { display: flex; align-items: start; gap: .6rem; padding: .7rem .18rem .3rem; font-size: .85rem; line-height: 1.45; }
+.gb-contact-postcard .gb-kicker { margin-bottom: .25rem; color: #762a3c; }
+.gb-contact-postmark { flex: none; padding: .2rem; border: 1px dashed #936874; }
+
+.gb-contact-note {
+  grid-area: note;
+  min-width: 0;
+  padding: clamp(1.1rem, 3.3vw, 2.55rem);
+  border: 1px solid var(--gb-line);
+  border-top: 4px solid var(--gb-crimson);
+  background: var(--gb-surface);
+  box-shadow: .45rem .45rem 0 var(--gb-raised);
+}
+.gb-store .gb-contact-note h2 { margin-bottom: 1.1rem; font-size: clamp(1.9rem, 4vw, 2.9rem); }
+.gb-contact-note fieldset { min-width: 0; }
+.gb-contact-topics { display: flex; flex-wrap: wrap; gap: .45rem .9rem; margin-bottom: 1.15rem; }
+.gb-contact-topics legend { margin-bottom: .35rem; color: var(--gb-muted); font-weight: 650; }
+.gb-contact-topic { position: relative; cursor: pointer; }
+.gb-contact-topic input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.gb-contact-topic span {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding-inline: .32rem;
+  border-bottom: 2px solid transparent;
+  font-weight: 700;
+}
+.gb-contact-topic input:checked + span { border-color: var(--gb-violet); color: var(--gb-focus); }
+.gb-contact-topic input:focus-visible + span { outline: 2px solid var(--gb-focus); outline-offset: 3px; }
+.gb-contact-note label[for] { display: block; margin-bottom: .3rem; font-weight: 700; }
+#contact-note-prompt { margin-bottom: .55rem; color: var(--gb-muted); font-size: .94rem; }
+.gb-store .gb-contact-note :is(textarea, input[type='email']) { background: var(--gb-ink); }
+.gb-contact-note textarea { display: block; resize: vertical; margin-bottom: .85rem; }
+.gb-contact-send { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem .9rem; margin-top: 1rem; }
+.gb-contact-send p { color: var(--gb-muted); font-size: .87rem; }
+.gb-contact-result { margin-top: .9rem; padding-inline-start: .65rem; border-inline-start: 2px solid currentColor; }
+.gb-contact-email { margin-top: 1rem; padding-top: .65rem; border-top: 1px solid var(--gb-line); color: var(--gb-muted); font-size: .87rem; overflow-wrap: anywhere; }
+.gb-contact-email a { display: inline-block; padding-block: .55rem; color: var(--gb-paper); }
+@media (prefers-reduced-motion: no-preference) {
+  #contact-note-prompt { animation: gb-contact-prompt-in var(--gb-fast) ease-out both; }
+  .gb-contact-topic span { transition: color var(--gb-fast), border-color var(--gb-fast); }
+}
+@keyframes gb-contact-prompt-in { from { opacity: .65; translate: 0 2px; } }
+@media (min-width: 761px) and (max-width: 1100px) {
+  .gb-contact {
+    width: min(100% - 3rem, 51rem);
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr);
+    grid-template-areas: "intro postcard" "note note";
+    grid-template-rows: auto auto;
+    align-items: center;
+    gap: 1.8rem 2rem;
+    padding-block: 2.5rem;
+  }
+  .gb-contact-intro { padding-top: 0; }
+  .gb-store .gb-contact-intro h1 { font-size: clamp(2.45rem, 5vw, 3.5rem); }
+  .gb-contact-postcard { width: 100%; margin: 0; }
+}
+@media (max-width: 760px) {
+  .gb-contact {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "intro" "postcard" "note";
+    grid-template-rows: auto;
+    gap: 1.05rem;
+  }
+  .gb-store .gb-contact-intro h1 { font-size: clamp(2.55rem, 8vw, 4rem); }
+  .gb-contact-postcard {
+    display: grid;
+    grid-template-columns: clamp(4.5rem, 22vw, 6.25rem) minmax(0, 1fr);
+    gap: .65rem;
+    width: 100%;
+    margin: 0;
+    padding: .45rem;
+    box-shadow: .22rem .24rem 0 var(--gb-action);
+  }
+  .gb-contact-stall-photo { aspect-ratio: 3 / 4; align-self: center; }
+  .gb-contact-postcard figcaption { align-self: center; padding: 0 .2rem 0 0; }
+  .gb-contact-postmark { display: none; }
+}

@@ -2,7 +2,7 @@ import React, { createContext, useContext, useEffect, useRef, useState, useCallb
 import { useAccount } from './AccountContext';
 import { cartAPI, errorMessage } from '../services/api';
 import { toast } from 'react-toastify';
-import { optionLabel } from '../services/catalogDisplay';
+import { catalogTitle, optionLabel } from '../services/catalogDisplay';
 const CartContext = createContext();
 export const useCart = () => useContext(CartContext);
 const optionsOf = item => {
@@ -56,7 +56,7 @@ export function CartProvider({ children }) {
       current.current = value; setState(value);
     });
     queue.current = job;
-    return job.catch(error => { toast.error(errorMessage(error)); throw error; });
+    return job.catch(error => { toast.error(error.response || error.code ? errorMessage(error) : error.message, { role: 'alert' }); throw error; });
   };
   const visible = state.identity === identity && account.status === 'ready' ? state : { items: [], loading: true, error: '' };
   const addToCart = async (product, quantity = 1) => {
@@ -65,7 +65,9 @@ export function CartProvider({ children }) {
       const old = items.find(i => i.cartId === next.cartId);
       if ((old?.quantity || 0) + quantity > 50 || (!old && items.length >= 30)) throw new Error('The request cart allows 30 items and up to 50 units per selection.');
       return old ? items.map(i => i.cartId === next.cartId ? { ...i, quantity: i.quantity + quantity } : i) : [...items, next];
-    }); toast.success('Added to request cart');
+    });
+    const title = catalogTitle(next, true);
+    toast.success(title ? `Added ${title} to your request.` : 'Added to your request.');
   };
   const editSelection = async (original, product, quantity) => {
     const next = normalize({ ...product, product: product._id || product.product, quantity });
