@@ -1,6 +1,6 @@
 # Groovy Bugz order requests and staff dashboard
 
-21 November 2026. This report documents the original order request and staff dashboard implementation.
+21 November 2026. This report follows the [original audit](../audits/2026-11-21-groovy-bugz-audit.md), [endpoint inventory](../audits/2026-11-21-endpoints.md), and [dependency appendix](../audits/2026-11-21-dependencies.md). Those documents describe the original snapshot. This workspace lacks Git metadata. The [baseline manifest](request-flow-baseline.json) records the source snapshot preserved before editing, excluding live environment files and installed dependencies.
 
 ## What changed
 
@@ -80,10 +80,10 @@ The storefront now presents Groovy Bugz as a made-to-order showcase. The homepag
 
 ### Preparing and importing products
 
-1. Pick the catalogue photos you want customers to see from the source folder. Approve the design names and which photos represent released originals, examples of previous work or unprinted custom bases. Confirm the badge designs and their fixed price separately.
+1. Pick the catalogue photos you want customers to see from the source folder. Approve the design names and which photos represent released originals, examples of previous work or unprinted custom bases. Confirm the badge designs and their fixed price separately. [Google Drive source folder](https://drive.google.com/drive/folders/1u2i2zPexC3bMtJUj824KC-EDBI69e0g7)
 2. Confirm material, colour, size, GSM and fit combinations with the supplier. Enter one variant per actual selectable combination. For polos, confirm fabric and GSM together and supply a numeric starting price. Each released badge needs a fixed price. Omit all price fields to use the confirmed defaults for the other product types and for the 180 and 220 GSM oversized tee and cotton tote variants. Explicit `fixed`, `starting` and `range` prices take an INR `price`. Only `range` takes `priceMax`. `quote` takes neither amount. The published minimum should match the lowest advertised choice. Shipping is separate.
 3. Host approved catalog photos on a persistent public image service with stable HTTPS URLs, or bundle approved files under `public/images/`. Use a short description of each image in `imageAlt` and each gallery `alt`. Keep customer reference files in the private store. Review all badge records before import, map movie/music/anime collections with `collectionTags`, and assign `featured`, `favorite`, `displayOrder` and `publishedAt` only where supported by real content. New arrivals uses a rolling 60-day publication window. Use one `tote` entry per design, with each approved quality and colour combination in `variants`. Use `Regular cotton` or `Premium cotton` in `quality` for the ₹350–400 and ₹450–500 tiers. Other categories can use `quality` alongside their applicable options. Older tote types remain readable under Tote Bags.
-4. Keep working drafts separate and put reviewed entries in `catalog/approved-products.json`. The approved manifest was initially empty. File-level images, publication selections and options were not approved during implementation, and the provided Drive link could not be inspected at file level from this workspace. Use the following structure as a disposable example only.
+4. Keep working drafts under `catalog/drafts/` and put reviewed entries in `catalog/approved-products.json`. The approved manifest was initially empty. File-level images, publication selections and options were not approved during implementation, and the provided Drive link could not be inspected at file level from this workspace. Use the following structure as a disposable example only.
 
 ```json
 {

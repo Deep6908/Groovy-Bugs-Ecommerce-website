@@ -5,7 +5,7 @@ export const poloFabrics = ['Polyester', 'Loop Knit', 'Cotton Loop Knit', 'Coolt
 export const priceTypes = ['fixed', 'starting', 'range', 'quote'];
 export const optionKeys = ['size', 'fit', 'color', 'fabric', 'gsm', 'quality'];
 export const requiresOptions = productType => ['oversized-tee', 'regular-tee', 'crop-top', 'polo-tee', ...toteTypes].includes(productType);
-export const publicCatalog = { isActive: { $ne: false }, $or: [{ inStock: true }, { upcoming: true }, { designKind: 'showcase' }] };
+export const publicCatalog = { isActive: { $ne: false }, $or: [{ inStock: true }, { upcoming: true }, { designKind: 'showcase' }, { inStock: false, designKind: { $ne: 'custom-base' } }] };
 export const catalogAsset = value => typeof value === 'string' && (/^\/images\/[\w./ -]+$/u.test(value) && !value.includes('..') || /^https:\/\/[a-z\d.-]+\/[\w./%~-]+$/iu.test(value));
 
 export function readSelection(item) {

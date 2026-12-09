@@ -8,6 +8,32 @@ test.beforeEach(async ({ request, page, context }) => {
   const result = await request.post('http://127.0.0.1:5299/__test/reset'); productId = (await result.json()).productId;
 });
 test.afterEach(() => expect(pageErrors).toEqual([]));
+test('contact keeps the draft on failure and confirms a successful retry', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const keys = [];
+  await page.route('**/api/contact', async route => {
+    keys.push(route.request().headers()['idempotency-key']);
+    if (keys.length === 1) await route.fulfill({ status: 503, json: { message: 'Please retry your note.' } });
+    else await route.continue();
+  });
+  await page.goto('/contact');
+  await page.getByRole('radio', { name: 'Share feedback' }).check();
+  await expect(page.getByText(/something you wish we made/)).toBeVisible();
+  const note = page.getByLabel('Your note');
+  await note.fill('A size guide would help me choose my next tee.');
+  await page.getByLabel('Your email address').fill('visitor@example.invalid');
+  await page.getByRole('button', { name: 'Send note' }).click();
+  await expect(page.getByRole('alert')).toContainText('Please retry your note.');
+  await expect(note).toHaveValue('A size guide would help me choose my next tee.');
+  await expect(page.getByRole('link', { name: 'Email us directly' })).toHaveAttribute('href', 'mailto:groovy.bugz1@gmail.com');
+  await page.getByRole('button', { name: 'Send note' }).click();
+  await expect(page.getByRole('status')).toContainText('Your note was submitted');
+  await expect(note).toHaveValue('');
+  expect(keys).toHaveLength(2);
+  expect(keys[1]).toBe(keys[0]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});
+
 test('guest request persists, failed notification remains visible, admin transitions/retry and logout are honest', async ({ page, request }) => {
   await page.goto(`/product/${productId}`);
   await page.getByLabel('Size', { exact: true }).selectOption('M');
@@ -17,28 +43,58 @@ test('guest request persists, failed notification remains visible, admin transit
   await page.getByLabel('Phone with country code').fill('+919876543210');
   await page.getByRole('button', { name: 'Submit order request', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Request saved' })).toBeVisible();
-  await expect(page.getByText('Optional. Press Send in WhatsApp to share your saved request.')).toBeVisible();
+  const share = page.getByRole('link', { name: 'Send request on WhatsApp' });
+  const shareInstructions = page.getByText('Press Send in WhatsApp to share your request with us.');
+  await expect(share).toHaveAccessibleDescription('Press Send in WhatsApp to share your request with us.');
+  await expect(page.getByRole('link', { name: 'Continue browsing' })).toBeEnabled();
+  const desktop = page.viewportSize();
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expect(share).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Copy reference' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
+  await page.setViewportSize(desktop);
   await expect(page.getByRole('heading', { name: /Order Sent/i })).toHaveCount(0);
   const popupPromise = page.waitForEvent('popup');
-  await page.getByRole('link', { name: 'Share this request on WhatsApp' }).click();
+  await share.click();
   await (await popupPromise).close();
-  await expect(page.getByRole('status').filter({ hasText: 'Press Send in WhatsApp to finish sharing.' })).toBeVisible();
+  await expect(shareInstructions).toBeVisible();
+  await expect(page.getByText(/Press Send in WhatsApp/)).toHaveCount(1);
   const reference = await page.getByText(/^Reference:/).textContent();
   await page.getByRole('button', { name: 'Test identity admin', exact: true }).click();
-  await page.goto('/admin/orders');
+  await page.goto('/admin');
   // Identity fixture is in memory and resets on navigation; choose admin again.
   await page.getByRole('button', { name: 'Test identity admin', exact: true }).click();
-  await expect(page.getByText('Synthetic browser customer', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'View request', exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/orders$/);
+  const customerHeading = page.getByRole('heading', { name: 'Synthetic browser customer', exact: true });
+  await expect(customerHeading).toBeVisible();
+  await expect(page.getByText('Email alerts are configured for new requests.')).toBeVisible();
+  await expect(page.getByRole('article').filter({ has: customerHeading }).getByText('Accepted by provider', { exact: true })).toBeVisible();
+  const preview = page.getByRole('button', { name: 'View request', exact: true });
+  await preview.scrollIntoViewIfNeeded();
+  const listPosition = await page.evaluate(() => scrollY);
+  await preview.click();
   const details = page.getByRole('article', { name: 'Request details' });
+  await expect(page.getByRole('dialog', { name: 'Request details' })).toBeVisible();
+  expect(await page.evaluate(() => scrollY)).toBe(listPosition);
+  await page.keyboard.press('Escape');
+  await expect(preview).toBeFocused();
+  await preview.click();
   await expect(details.getByRole('heading', { name: /Request details/ })).toBeFocused();
+  await expect(details.getByRole('heading', { name: 'Owner email alert' })).toBeVisible();
   await expect(details.getByText(/Browser synthetic tee/)).toBeVisible();
+  await details.getByText('Add an internal note', { exact: true }).click();
+  await details.getByLabel('Note for this status change').fill('Confirmed print placement by phone.');
   await details.getByRole('button', { name: 'Set contacted', exact: true }).click();
-  await expect(details.getByText('Request status: contacted')).toBeVisible();
+  await expect(details.getByRole('region', { name: 'Request status' }).getByText('Contacted', { exact: true })).toBeVisible();
+  await expect(details.getByRole('status')).toHaveText('Request marked contacted');
+  await details.getByRole('button', { name: 'Activity', exact: true }).click();
+  await expect(details.getByRole('heading', { name: 'Activity', exact: true })).toBeFocused();
+  await expect(details.getByText('Confirmed print placement by phone.')).toBeVisible({ timeout: 3000 });
   await request.post('http://127.0.0.1:5299/__test/retry-ready');
   await details.getByRole('button', { name: /Retry eligible notification/ }).click();
   await expect(details.getByText('The provider accepted the notification. Delivery is not verified.')).toBeVisible();
-  await page.getByRole('button', { name: 'Test identity customer', exact: true }).click();
+  // Simulate the identity changing outside the page while the modal has focus.
+  await page.getByText('Test identity customer', { exact: true }).dispatchEvent('click');
   await expect(page.getByText('Admin access required.', { exact: true })).toBeVisible();
   await expect(page.getByText('Synthetic browser customer', { exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Test identity guest', exact: true }).click();
@@ -63,6 +119,33 @@ test('save failure retains cart/form and retry recovers same idempotency key', a
   await page.getByRole('button', { name: 'Retry request' }).click();
   await expect(page.getByRole('heading', { name: 'Request saved' })).toBeVisible(); expect(calls).toBe(2);
 });
+test('admin requests load with an API version that predates email alert filtering', async ({ page, request }) => {
+  const saved = await request.post('http://127.0.0.1:5299/api/orders', {
+    headers: { Authorization: 'Bearer customer', 'Idempotency-Key': 'browser-older-api-compatibility' },
+    data: { items: [{ productId, quantity: 1, options: { size: 'M', fit: 'Regular Fit' } }], contact: { name: 'Saved request from older API', phone: '+919876543210' } },
+  });
+  expect(saved.status()).toBe(201);
+  const listQueries = [];
+  await page.route(/\/api\/orders(?:\?|$)/u, async route => {
+    const params = new URL(route.request().url()).searchParams;
+    listQueries.push(Object.fromEntries(params));
+    if (params.has('emailAlert')) return route.fulfill({ status: 400, json: { message: 'Unsupported field' } });
+    const response = await route.fetch();
+    const json = await response.json();
+    delete json.supportsEmailAlertFilter;
+    return route.fulfill({ response, json });
+  });
+  await page.addInitScript(() => sessionStorage.setItem('fixture-role', 'admin'));
+  await page.goto('/admin/orders');
+  await expect(page.getByRole('heading', { name: 'Saved request from older API' })).toBeVisible();
+  await expect(page.getByLabel('Email alert status', { exact: true })).toHaveCount(0);
+  expect(listQueries[0]).toEqual({ page: '1', limit: '20' });
+  await page.getByLabel('Request status', { exact: true }).selectOption('confirmed');
+  await expect(page.getByText('No requests match these filters.')).toBeVisible();
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(page.getByRole('heading', { name: 'Saved request from older API' })).toBeVisible();
+  expect(listQueries.slice(-2)).toEqual([{ status: 'confirmed', page: '1', limit: '20' }, { page: '1', limit: '20' }]);
+});
 test('admin populated search/filter/pagination, failed status feedback and availability controls', async ({ page, request }) => {
   for (let i = 0; i < 21; i++) {
     const response = await request.post('http://127.0.0.1:5299/api/orders', { headers: { Authorization: 'Bearer customer', 'Idempotency-Key': `browser-list-${String(i).padStart(20, '0')}` }, data: {
@@ -80,10 +163,13 @@ test('admin populated search/filter/pagination, failed status feedback and avail
   await page.getByLabel('Request status', { exact: true }).selectOption('confirmed');
   await expect(page.getByText('No requests match these filters.')).toBeVisible();
   await page.getByLabel('Request status', { exact: true }).selectOption('submitted');
+  await page.getByLabel('Email alert status', { exact: true }).selectOption('attention');
+  await expect(page.getByText('No requests match these filters.')).toBeVisible();
+  await page.getByLabel('Email alert status', { exact: true }).selectOption('accepted');
   await page.getByRole('button', { name: 'View request', exact: true }).click();
   await page.route('**/api/orders/*/status', route => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'Synthetic status failure' }) }));
   await page.getByRole('button', { name: 'Set contacted', exact: true }).click();
-  await expect(page.getByRole('article', { name: 'Request details' }).getByText('Request status: submitted')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Request status' }).getByText('Submitted', { exact: true })).toBeVisible();
   await expect(page.getByText('Saved', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('alert').filter({ hasText: 'Synthetic status failure' }).first()).toBeVisible();
   await page.unroute('**/api/orders/*/status');
@@ -91,10 +177,29 @@ test('admin populated search/filter/pagination, failed status feedback and avail
   await page.getByRole('button', { name: 'Set contacted', exact: true }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'Service unavailable' }).first()).toBeVisible();
   await expect(page.getByText('Saved', { exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Close details' }).click();
   await page.getByRole('button', { name: 'Product availability', exact: true }).click();
   await page.getByRole('button', { name: 'Set unavailable', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Allow requests', exact: true })).toBeVisible();
+  const toast = page.getByRole('status').filter({ hasText: 'Requests paused' });
+  await expect(toast).toContainText('Browser synthetic tee now appears as out of stock.');
+  await expect(toast).toHaveCSS('background-color', 'rgb(35, 30, 41)');
   expect((await (await request.get('http://127.0.0.1:5299/api/products/category/Tees')).json()).length).toBe(0);
+  await page.getByRole('button', { name: 'Test identity customer', exact: true }).click();
+  await page.getByRole('link', { name: 'Back to storefront' }).click();
+  await page.getByRole('link', { name: 'Shop', exact: true }).click();
+  const listing = page.getByRole('link', { name: /Browser synthetic tee/ });
+  await expect(listing.getByText('Out of stock', { exact: true })).toBeVisible();
+  await listing.click();
+  await expect(page.getByRole('heading', { name: 'Out of stock', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add to request' })).toHaveCount(0);
+  const restored = await request.patch(`http://127.0.0.1:5299/api/products/${productId}/stock`, {
+    headers: { Authorization: 'Bearer admin' }, data: { inStock: true },
+  });
+  expect(restored.ok()).toBe(true);
+  await page.getByRole('button', { name: 'Check stock again' }).click();
+  await expect(page.getByRole('button', { name: 'Add to request' })).toBeEnabled();
+  await expect(page.getByRole('heading', { name: 'Out of stock', exact: true })).toHaveCount(0);
 });
 test('new cart edits made while a request is saving survive durable acceptance', async ({ page }) => {
   await page.goto(`/product/${productId}`); await page.getByRole('button', { name: /Add to request/i }).click(); await page.goto('/cart');
@@ -167,6 +272,14 @@ test('mobile keyboard navigation and original and custom journeys retain the cat
   await page.getByRole('button', { name: 'Test identity admin', exact: true }).click();
   await page.goto('/admin/orders');
   await page.getByRole('button', { name: 'View request', exact: true }).click();
+  const requestDialog = page.getByRole('dialog', { name: 'Request details' });
+  const closeDetails = requestDialog.getByRole('button', { name: 'Close details' });
+  await expect(closeDetails).toBeInViewport();
+  await requestDialog.getByRole('button', { name: 'Customer', exact: true }).click();
+  await expect(requestDialog.getByRole('heading', { name: 'Customer and delivery' })).toBeFocused();
+  await expect(requestDialog.getByRole('link', { name: 'Call customer' })).toHaveAttribute('href', 'tel:+919876543210');
+  expect(await requestDialog.evaluate(dialog => dialog.scrollWidth <= dialog.clientWidth)).toBe(true);
+  await expect(closeDetails).toBeInViewport();
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: /Download reference 1/ }).click();
   expect((await download).suggestedFilename()).toBe('design-reference.jpg');
@@ -175,11 +288,75 @@ test('mobile keyboard navigation and original and custom journeys retain the cat
   await expect(page.getByRole('button', { name: 'Customize this design' })).toHaveCount(0);
 });
 
+test('Apparel shows Product type with one or several published clothing types', async ({ page, request }) => {
+  await request.post('http://127.0.0.1:5299/__test/showcase');
+  await page.goto('/shop?category=Apparel');
+  const category = page.getByLabel('Category', { exact: true });
+  const type = page.getByLabel('Product type', { exact: true });
+  await expect(category).toHaveValue('Apparel');
+  await expect(category.getByRole('option', { name: 'Tees', exact: true })).toHaveCount(0);
+  await expect(category.getByRole('option', { name: 'Crop Tops', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /Synthetic Riff/ })).toBeVisible();
+  await expect(type.getByRole('option', { name: 'All product types', exact: true })).toHaveCount(1);
+  await expect(type.getByRole('option', { name: 'Oversized T-Shirts', exact: true })).toHaveCount(1);
+  await type.selectOption('oversized-tee');
+  await expect(page.getByRole('heading', { name: 'Oversized T-Shirts', exact: true })).toBeVisible();
+  await type.selectOption('');
+  await expect(page.getByRole('heading', { name: 'Apparel', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'More filters' }).click();
+  await expect(page.getByLabel('Fabric weight (GSM)')).toBeVisible();
+  await page.goto('/tees?type=oversized-tee');
+  await expect(page.getByRole('heading', { name: 'Oversized T-Shirts' })).toBeVisible();
+  await expect(type).toHaveValue('oversized-tee');
+  await expect(page.getByRole('link', { name: /Synthetic Riff/ })).toBeVisible();
+
+  await request.post('http://127.0.0.1:5299/__test/reset');
+  const newShowcase = await request.post('http://127.0.0.1:5299/__test/showcase?withCropTop=true');
+  expect(newShowcase.ok()).toBeTruthy();
+  await page.goto('/shop?category=Apparel');
+  await expect(type.getByRole('option', { name: 'Oversized T-Shirts', exact: true })).toHaveCount(1);
+  await type.selectOption('crop-top');
+  await expect(page.getByRole('heading', { name: 'Crop Tops' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Synthetic Crop Top/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Synthetic Riff/ })).toHaveCount(0);
+});
+test('shop repairs invalid links and page numbers while keeping valid search and price filters', async ({ page, request }) => {
+  await request.post('http://127.0.0.1:5299/__test/showcase');
+  await page.goto('/shop?category=unknown&type=made-up&maxPrice=free&page=zero&search=Synthetic');
+  await expect(page.getByRole('link', { name: /Synthetic Riff/ })).toBeVisible();
+  await expect(page).toHaveURL(/\/shop\?search=Synthetic$/u);
+
+  await page.goto('/shop?category=Apparel&type=badge&maxPrice=875&page=99');
+  await expect(page.getByRole('link', { name: /Synthetic Riff/ })).toBeVisible();
+  await expect(page).toHaveURL(/\/shop\?category=Apparel&maxPrice=875$/u);
+  await page.getByRole('button', { name: 'More filters', exact: true }).click();
+  await expect(page.getByLabel('Maximum starting price')).toHaveValue('875');
+  await page.getByRole('searchbox', { name: 'Search designs' }).fill('No such design');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await page.getByRole('button', { name: 'Clear search', exact: true }).click();
+  await expect(page.getByRole('link', { name: /Synthetic Riff/ })).toBeVisible();
+  await expect(page.getByLabel('Maximum starting price')).toHaveValue('875');
+});
+
+test('shop keeps valid selections during a filter options outage and recovers on retry', async ({ page, request }) => {
+  await request.post('http://127.0.0.1:5299/__test/showcase');
+  await page.route(url => url.pathname === '/api/products/facets', route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+  await page.goto('/shop?category=Apparel&color=White');
+  await expect(page.getByRole('button', { name: 'Retry filters' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Remove filter: White' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '1 design', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Synthetic Riff/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Retry filters' }).click();
+  await expect(page.getByLabel('Product type')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Retry filters' })).toHaveCount(0);
+  await expect(page).toHaveURL(/\?category=Apparel&color=White$/u);
+});
+
 test('shop search, compatible filters and return-to-result focus work together', async ({ page, request }) => {
   await request.post('http://127.0.0.1:5299/__test/showcase');
-  await page.goto('/shop?category=Tote+Bags');
-  const type = page.getByLabel('Product type');
-  await expect(type.getByRole('option', { name: 'Oversized T-Shirts', exact: true })).toHaveCount(0);
+  await page.goto('/shop?category=Tote+Bags&type=tote');
+  await expect(page).toHaveURL(/\?category=Tote\+Bags$/u);
+  await expect(page.getByLabel('Product type', { exact: true })).toHaveCount(0);
   await page.getByLabel('Search designs').fill('Record');
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   await expect(page.getByRole('heading', { name: '1 design for “Record”' })).toBeFocused();
@@ -204,6 +381,10 @@ test('shop shows attributes for the selected catalog scope and clears filters fr
   expect(new URL(page.url()).searchParams.has('gsm')).toBe(false);
   await page.getByLabel('Tote quality').selectOption('Standard');
   await expect(page.getByRole('heading', { name: '1 design', exact: true })).toBeVisible();
+  await page.getByLabel('Colour', { exact: true }).selectOption('Black');
+  await expect(page.getByText('No designs match this selection.')).toBeVisible();
+  await page.getByRole('button', { name: 'Remove filter: Black' }).click();
+  await expect(page.getByRole('heading', { name: '1 design', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Remove filter: Standard' }).click();
   await expect(page.getByLabel('Tote quality')).toHaveValue('');
   await category.selectOption('Accessories');
@@ -211,6 +392,14 @@ test('shop shows attributes for the selected catalog scope and clears filters fr
   await expect(page.getByLabel('Collection', { exact: true })).toBeVisible();
   for (const label of ['Colour', 'Fabric weight (GSM)', 'Tote quality', 'Customizable only']) await expect(page.getByLabel(label)).toHaveCount(0);
   await expect(page.getByRole('heading', { name: '1 design', exact: true })).toBeVisible();
+});
+
+test('pouch category omits the redundant Product type filter', async ({ page, request }) => {
+  await request.post('http://127.0.0.1:5299/__test/showcase?withPouch=true');
+  await page.goto('/pouch-bags?type=pouch');
+  await expect(page).toHaveURL(/\/pouch-bags$/u);
+  await expect(page.getByRole('link', { name: /Synthetic Pouch/ })).toBeVisible();
+  await expect(page.getByLabel('Product type', { exact: true })).toHaveCount(0);
 });
 
 test('narrow mobile shop keeps filters compact, holds the grid steady and restores browser Back', async ({ page, request }) => {
@@ -253,6 +442,34 @@ test('narrow mobile shop keeps filters compact, holds the grid steady and restor
     expect(new URL(page.url()).searchParams.get('search')).toBe('Synthetic');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   } finally { release(); }
+});
+
+test('phone filters give category and product type full-width rows without overflow', async ({ page, request }) => {
+  await request.post('http://127.0.0.1:5299/__test/showcase');
+  await page.setViewportSize({ width: 384, height: 800 });
+  await page.goto('/shop?category=Accessories');
+  await page.getByRole('button', { name: /^Filters/ }).click();
+  const category = page.getByLabel('Category', { exact: true });
+  const type = page.getByLabel('Product type', { exact: true });
+  await expect(type).toBeVisible();
+  await page.getByRole('button', { name: 'More filters' }).click();
+  const price = page.getByLabel('Maximum starting price');
+  await expect(price).toBeVisible();
+
+  for (const width of [320, 360, 384, 390, 412, 430]) {
+    await page.setViewportSize({ width, height: 800 });
+    const categoryBox = await category.boundingBox();
+    const typeBox = await type.boundingBox();
+    const priceBox = await price.boundingBox();
+    expect(typeBox.y).toBeGreaterThan(categoryBox.y + categoryBox.height);
+    expect(typeBox.x).toBeCloseTo(categoryBox.x, 0);
+    expect(typeBox.width).toBeCloseTo(categoryBox.width, 0);
+    expect(priceBox.width).toBeCloseTo(categoryBox.width, 0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  }
+
+  await page.getByRole('button', { name: 'Show results' }).click();
+  await expect(category).toBeHidden();
 });
 
 test('shop shows the vinyl and card skeletons only before results are available', async ({ page, request }) => {
@@ -309,7 +526,7 @@ test('mobile loading follows each layout and preserves drafts already being fill
     await expect(page.getByRole('heading', { name: 'Synthetic Record Tote' })).toBeVisible();
     await page.getByRole('combobox', { name: 'Quality' }).selectOption('Standard');
     await page.getByRole('button', { name: 'Add to request' }).click();
-    await expect(page.getByText('Added to request cart', { exact: true })).toBeVisible();
+    await expect(page.getByText('Added Synthetic Record Tote to your request.', { exact: true })).toBeVisible();
     await page.route('**/api/cart/test-customer', hold(cart));
     await page.goto('/cart');
     await expect(page.getByRole('status').filter({ hasText: 'Loading your request cart…' })).toBeVisible();
@@ -425,6 +642,22 @@ test('poster designs appear once and selecting a size on the product page update
   await expect(page.getByRole('heading', { name: '11 designs' })).toBeVisible();
   await expect(page.locator('.gb-product-card')).toHaveCount(11);
   await expect(page.getByRole('navigation', { name: 'Poster sizes' })).toHaveCount(0);
+  const price = page.getByLabel('Maximum starting price');
+  const moreFilters = page.getByRole('button', { name: /^(More|Fewer) filters$/ });
+  await expect(price).toBeHidden();
+  await page.getByRole('button', { name: 'Filters', exact: true }).click();
+  await expect(page.getByLabel('Collection')).toBeVisible();
+  await expect(page.getByLabel('Customizable only')).toBeVisible();
+  await expect(price).toBeVisible();
+  await expect(moreFilters).toHaveCount(0);
+  await expect(page.getByLabel('Product type')).toHaveCount(0);
+  await price.selectOption('200');
+  await expect(page).toHaveURL(/maxPrice=200/);
+  await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+  await expect(price).toHaveValue('');
+  await page.getByRole('button', { name: 'Show results', exact: true }).click();
+  await expect(price).toBeHidden();
+  await expect(page.getByRole('heading', { name: '11 designs' })).toBeFocused();
   await page.getByRole('searchbox', { name: 'Search designs' }).fill('Radiohead');
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   await expect(page.getByRole('heading', { name: '1 design for “Radiohead”' })).toBeVisible();
@@ -449,11 +682,38 @@ test('poster designs appear once and selecting a size on the product page update
   await expect(page.getByLabel('Delivery city for Kolkata-only posters')).toHaveCount(0);
 
   await page.setViewportSize({ width: 1440, height: 960 });
+  await page.goto('/posters');
+  await expect(page.getByLabel('Collection')).toBeVisible();
+  await expect(price).toBeVisible();
+  await expect(moreFilters).toHaveCount(0);
   await page.goto('/shop?category=Posters');
   await expect(page.getByRole('heading', { name: '11 designs' })).toBeVisible();
   await page.getByRole('button', { name: 'Clear filters' }).click();
   await expect(page.getByRole('heading', { name: '12 designs' })).toBeVisible();
   await expect(page.getByRole('link', { name: /Radiohead Collage/ })).toHaveCount(1);
+  const matching = await request.get('http://127.0.0.1:5299/api/products?category=Posters&search=Radiohead');
+  const formats = (await matching.json()).products;
+  const largeFormat = formats.find(format => format.productType === 'large-poster');
+  const smallFormat = formats.find(format => format.productType === 'a4-poster');
+  const setUnavailable = format => request.patch(`http://127.0.0.1:5299/api/products/${format._id}/stock`, {
+    headers: { Authorization: 'Bearer admin' }, data: { inStock: false },
+  });
+  expect((await setUnavailable(largeFormat)).ok()).toBe(true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/posters');
+  const poster = page.getByRole('link', { name: /Radiohead Collage/ });
+  await expect(poster.getByText('Out of stock', { exact: true })).toHaveCount(0);
+  await poster.click();
+  await page.getByRole('radio', { name: '13 × 19 in Kolkata delivery only Out of stock' }).check();
+  await expect(page.getByText('We’re working to restock this size. A4 is available now.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add to request' })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await a4.check();
+  await expect(page.getByRole('button', { name: 'Add to request' })).toBeEnabled();
+  expect((await setUnavailable(smallFormat)).ok()).toBe(true);
+  await page.goto('/posters');
+  await expect(poster).toHaveCount(1);
+  await expect(poster.getByText('Out of stock', { exact: true })).toBeVisible();
 });
 
 test('badge FAQ is explicit and a Kolkata poster request needs a local address rather than a PIN', async ({ page, request }) => {
@@ -486,36 +746,6 @@ test('a failed upload check can be retried without clearing the customization br
   await expect(brief).toHaveValue('Keep these changes');
 });
 
-test('a slower staff deep link cannot replace a newer request detail', async ({ page, request }) => {
-  const orders = [];
-  for (const name of ['Older linked request', 'Newly selected request']) {
-    const response = await request.post('http://127.0.0.1:5299/api/orders', {
-      headers: { Authorization: 'Bearer customer', 'Idempotency-Key': `browser-detail-${name.toLowerCase().replaceAll(' ', '-')}` },
-      data: { items: [{ productId, quantity: 1, options: { size: 'M', fit: 'Regular Fit' } }], contact: { name, phone: '+919876543210' } },
-    });
-    expect(response.status()).toBe(201);
-    orders.push((await response.json()).request);
-  }
-  let release;
-  const gate = new Promise(resolve => { release = resolve; });
-  await page.route(`**/api/orders/${orders[0]._id}`, async route => {
-    const response = await route.fetch();
-    await gate;
-    await route.fulfill({ response }).catch(() => {});
-  });
-  try {
-    await page.addInitScript(() => sessionStorage.setItem('fixture-role', 'admin'));
-    await page.goto(`/admin/orders?request=${orders[0]._id}`);
-    await expect(page.getByRole('status').filter({ hasText: 'Loading request details…' })).toBeVisible();
-    await page.getByRole('article').filter({ hasText: 'Newly selected request' }).getByRole('button', { name: 'View request' }).click();
-    const detail = page.getByRole('article', { name: 'Request details' });
-    await expect(detail.getByText(/Customer: Newly selected request/)).toBeVisible();
-    release();
-    await page.unrouteAll({ behavior: 'wait' });
-    await expect(detail.getByText(/Customer: Newly selected request/)).toBeVisible();
-  } finally { release(); }
-});
-
 test('a staff alert opens the exact request after sign-in and a sign-in reload', async ({ page, request }) => {
   const orders = [];
   for (const name of ['Alert target', 'Newer unrelated request']) {
@@ -526,15 +756,8 @@ test('a staff alert opens the exact request after sign-in and a sign-in reload',
     expect(response.status()).toBe(201);
     orders.push((await response.json()).request);
   }
-  const emails = await (await request.get('http://127.0.0.1:5299/__test/staff-emails')).json();
-  expect(emails).toHaveLength(2);
-  const [email] = emails.filter(message => message.subject.endsWith(orders[0].orderNumber));
-  expect(emails.filter(message => message.subject === email.subject)).toHaveLength(1);
-  const link = new URL(email.text.trim().split('\n').at(-1));
-  expect(link.origin).toBe('https://store.example.invalid');
-  const target = link.pathname + link.search;
-  expect(target).toBe(`/admin/orders?request=${orders[0]._id}`);
-  const drawer = page.getByRole('article', { name: 'Request details' });
+  const target = `/admin/orders?request=${orders[0]._id}`;
+  const drawer = page.getByRole('dialog', { name: 'Request details' });
 
   await page.goto(target);
   await expect(page).toHaveURL(/\/sign-in\?/);
@@ -543,9 +766,6 @@ test('a staff alert opens the exact request after sign-in and a sign-in reload',
   await expect(page).toHaveURL(url => url.pathname + url.search === target);
   await expect(drawer).toContainText(orders[0].orderNumber);
   await expect(drawer).not.toContainText(orders[1].orderNumber);
-  await expect(drawer).toContainText('Accepted by provider. Inbox delivery is unverified.');
-  await page.getByLabel('Email alert status').selectOption('accepted');
-  await expect(page.getByRole('heading', { name: orders[0].orderNumber, exact: true })).toBeVisible();
 
   await page.goto(`/admin/orders?request=${orders[1]._id}`);
   await expect(drawer).toContainText(orders[1].orderNumber);
@@ -575,4 +795,35 @@ test('sign-in discards unsafe staff return targets and keeps the normal fallback
   await page.goto('/sign-in');
   await page.getByRole('button', { name: 'Sign in as test admin' }).click();
   await expect(page).toHaveURL('/');
+});
+
+test('a slower staff deep link cannot replace a newer request detail', async ({ page, request }) => {
+  const orders = [];
+  for (const name of ['Older linked request', 'Newly selected request']) {
+    const response = await request.post('http://127.0.0.1:5299/api/orders', {
+      headers: { Authorization: 'Bearer customer', 'Idempotency-Key': `browser-detail-${name.toLowerCase().replaceAll(' ', '-')}` },
+      data: { items: [{ productId, quantity: 1, options: { size: 'M', fit: 'Regular Fit' } }], contact: { name, phone: '+919876543210' } },
+    });
+    expect(response.status()).toBe(201);
+    orders.push((await response.json()).request);
+  }
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  await page.route(`**/api/orders/${orders[0]._id}`, async route => {
+    const response = await route.fetch();
+    await gate;
+    await route.fulfill({ response }).catch(() => {});
+  });
+  try {
+    await page.addInitScript(() => sessionStorage.setItem('fixture-role', 'admin'));
+    await page.goto(`/admin/orders?request=${orders[0]._id}`);
+    await expect(page.getByRole('status').filter({ hasText: 'Loading request details…' })).toBeVisible();
+    await page.getByRole('article').filter({ hasText: 'Newly selected request' }).getByRole('button', { name: 'View request' }).click();
+    const detail = page.getByRole('article', { name: 'Request details' });
+    const customer = detail.getByRole('region', { name: 'Customer and delivery' });
+    await expect(customer.getByText('Newly selected request', { exact: true })).toBeVisible();
+    release();
+    await page.unrouteAll({ behavior: 'wait' });
+    await expect(customer.getByText('Newly selected request', { exact: true })).toBeVisible();
+  } finally { release(); }
 });

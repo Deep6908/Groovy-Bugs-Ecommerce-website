@@ -122,7 +122,7 @@ router.get('/:id', asyncRoute(async (req, res) => {
   const product = await Product.findOne({ ...publicCatalog, ...filter }).select('-reviews').lean();
   if (!product) fail('Product unavailable', 404);
   if (product.designKey && posterTypes.includes(product.productType)) {
-    const siblings = await Product.find({ ...publicAvailability, ...browseOnly, upcoming: { $ne: true }, designKey: product.designKey,
+    const siblings = await Product.find({ ...publicCatalog, ...browseOnly, upcoming: { $ne: true }, designKey: product.designKey,
       productType: { $in: posterTypes.filter(type => type !== product.productType) } }).select('-reviews').sort({ displayOrder: 1, _id: 1 }).limit(1).lean();
     const posterFormats = [product, ...siblings].sort((left, right) => posterTypes.indexOf(left.productType) - posterTypes.indexOf(right.productType));
     return res.json({ ...product, posterFormats });

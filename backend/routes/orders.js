@@ -69,7 +69,7 @@ const submit = asyncRoute(async (req, res) => {
     if (whatsApp.status === 'fulfilled') order = whatsApp.value;
   }
   res.status(created ? 201 : 200).json({ success: true, saved: true, request: publicRequest(order),
-    requestToken: token, manualWhatsAppUrl: req.app.locals.notifications.manualUrl(order) });
+    requestToken: token, manualWhatsAppUrl: notifications.manualUrl(order) });
 });
 // Both old URL entrypoints now share exactly one contract; no sale/stock/cart side effects.
 router.post(['/', '/whatsapp'], optionalAuth, submit);
@@ -101,7 +101,9 @@ router.get('/', requireAuth, requireAdmin, asyncRoute(async (req, res) => {
     filter.$and = [clause];
   }
   const [orders, total] = await Promise.all([Order.find(filter).sort({ createdAt: -1, _id: -1 }).skip(skip).limit(limit), Order.countDocuments(filter)]);
-  res.json({ orders: orders.map(order => publicRequest(order, true)), pagination: { currentPage: page, totalPages: Math.ceil(total / limit), totalOrders: total }, automaticWhatsApp: req.app.locals.notifications.configured, automaticOwnerEmail: req.app.locals.ownerEmail.configured });
+  res.json({ orders: orders.map(order => publicRequest(order, true)), pagination: { currentPage: page, totalPages: Math.ceil(total / limit), totalOrders: total },
+    automaticWhatsApp: req.app.locals.notifications.configured, whatsAppSetupRequired: req.app.locals.notifications.setupRequired,
+    automaticOwnerEmail: req.app.locals.ownerEmail.configured, supportsEmailAlertFilter: true });
 }));
 router.get('/number/:reference', requireAuth, requireAdmin, asyncRoute(async (req, res) => {
   const order = await Order.findOne({ orderNumber: text(req.params.reference, 'reference', 100) });

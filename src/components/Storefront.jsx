@@ -1,12 +1,11 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, ArrowRight, ChevronDown, PackageOpen, Instagram, Mail, Search, SlidersHorizontal, X } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowUpRight, ArrowRight, ChevronDown, PackageOpen, Search, SlidersHorizontal, X } from 'lucide-react';
 import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router-dom';
 import { productAPI, errorMessage } from '../services/api';
-import { catalogPath, catalogTitle, itemPrice } from '../services/catalogDisplay';
+import { catalogPath, catalogTitle, itemPrice, rupees } from '../services/catalogDisplay';
 import PolicyVideo from './PolicyVideo';
 import { CatalogSkeleton } from './LoadingSkeletons';
 import CatalogPhoto from './CatalogPhoto';
-import { ContactForm } from './Footer';
 import { catalogTypes, posterTypes, publicProductType } from '../../shared/catalogTypes';
 
 const collections = [
@@ -21,29 +20,43 @@ const catalogQueries = { designs: { limit: 4 }, favorites: { limit: 3, placement
 const collectionPath = (category, type) => `/shop?${type ? `type=${type}` : `category=${encodeURIComponent(category)}`}`;
 const browsePositions = new Map();
 
+export function useCatalogRefresh(enabled = true) {
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => setAttempt(value => value + 1), []);
+  useEffect(() => {
+    if (!enabled) return undefined;
+    const refreshOnReturn = () => { if (!document.hidden) retry(); };
+    document.addEventListener('visibilitychange', refreshOnReturn);
+    return () => document.removeEventListener('visibilitychange', refreshOnReturn);
+  }, [enabled, retry]);
+  return [attempt, retry];
+}
+
 export function useCatalog(params, keepResults = false) {
   const key = JSON.stringify(params);
-  const [attempt, setAttempt] = useState(0);
+  const refreshOnReturn = params?.showcase === true;
+  const [attempt, retry] = useCatalogRefresh(refreshOnReturn);
   const [state, setState] = useState({});
   useEffect(() => {
     if (key === 'null') return undefined;
     const request = new AbortController();
-    setState(previous => ({ key, loading: true, data: keepResults ? previous.data : undefined }));
+    setState(previous => ({ key, loading: true, data: keepResults || (refreshOnReturn && previous.key === key) ? previous.data : undefined }));
     productAPI.getAll(JSON.parse(key), request.signal).then(data => { if (!request.signal.aborted) setState({ key, data }); })
       .catch(error => { if (!request.signal.aborted) setState({ key, error: errorMessage(error) }); });
     return () => request.abort();
-  }, [key, attempt, keepResults]);
-  return { ...(key === 'null' ? {} : state.key === key ? state : { loading: true, data: keepResults ? state.data : undefined }), retry: () => setAttempt(value => value + 1) };
+  }, [key, attempt, keepResults, refreshOnReturn]);
+  return { ...(key === 'null' ? {} : state.key === key ? state : { loading: true, data: keepResults ? state.data : undefined }), retry };
 }
 export function ProductCard({ product, priority = false, browse }) {
   const [broken, setBroken] = useState(false);
+  const outOfStock = !product.inStock && !product.upcoming;
   const rememberPosition = event => {
     if (!browse || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     if (browsePositions.size >= 30) browsePositions.delete(browsePositions.keys().next().value);
     browsePositions.set(browse.key, { resultId: product._id, offset: event.currentTarget.getBoundingClientRect().top });
   };
   return <article className="gb-product-card"><Link id={browse ? `design-${product._id}` : undefined} to={catalogPath(product)} onClick={rememberPosition} state={browse ? { returnTo: browse.path, browseKey: browse.key, resultId: product._id } : undefined}>
-    <div className="gb-product-image">{broken || !product.image ? <span>Photo unavailable</span> : <CatalogPhoto src={product.image} sizes="(max-width: 688px) calc(50vw - 22px), (max-width: 1080px) 31vw, 300px" alt={product.imageAlt || product.name} loading={priority ? 'eager' : 'lazy'} fetchPriority={priority ? 'high' : undefined} decoding="async" onError={() => setBroken(true)} />}{product.upcoming && <span className="gb-tag">Coming soon</span>}</div>
+    <div className="gb-product-image">{broken || !product.image ? <span>Photo unavailable</span> : <CatalogPhoto src={product.image} sizes="(max-width: 688px) calc(50vw - 22px), (max-width: 1080px) 31vw, 300px" alt={product.imageAlt || product.name} loading={priority ? 'eager' : 'lazy'} fetchPriority={priority ? 'high' : undefined} decoding="async" onError={() => setBroken(true)} />}{product.upcoming && <span className="gb-tag">Coming soon</span>}{outOfStock && <span className="gb-tag gb-tag-sold-out">Out of stock</span>}</div>
     <div className="gb-card-content"><span className="gb-kicker">{posterTypes.includes(product.productType) ? 'Poster' : typeNames[product.productType] || product.category}</span><h3>{catalogTitle(product)}</h3><p>{product.upcoming ? `Estimated · ${itemPrice(product)}` : itemPrice(product)}{product.productType === 'a4-poster' && ' for A4'}</p><ArrowUpRight aria-hidden="true" size={18} /></div>
   </Link></article>;
 }
@@ -66,14 +79,14 @@ function mixedOriginals(products) {
   return [0, 1, 2, 3].flatMap(index => selections.map(group => group[index]).filter(Boolean)).slice(0, 4);
 }
 export function Home() {
-  const featured = useCatalog({ ...catalogQueries.designs, featured: true, placement: 'original' });
-  const recentDesigns = useCatalog(featured.data?.products.length === 0 ? { limit: 18, placement: 'original' } : null);
+  const featured = useCatalog({ ...catalogQueries.designs, featured: true, placement: 'original', showcase: true });
+  const recentDesigns = useCatalog(featured.data?.products.length === 0 ? { limit: 18, placement: 'original', showcase: true } : null);
   const originals = featured.data?.products.length === 0 ? {
     ...recentDesigns,
     data: recentDesigns.data && { ...recentDesigns.data, products: mixedOriginals(recentDesigns.data.products) },
   } : featured;
-  const favorites = useCatalog(catalogQueries.favorites);
-  const arrivals = useCatalog(catalogQueries.arrivals);
+  const favorites = useCatalog({ ...catalogQueries.favorites, showcase: true });
+  const arrivals = useCatalog({ ...catalogQueries.arrivals, showcase: true });
   return <main id="main-content" tabIndex={-1} className="gb-home">
     <section className="gb-hero"><div className="gb-wrap gb-hero-inner">
       <div className="gb-hero-copy"><p className="gb-kicker">Independent merchandise · Kolkata</p>
@@ -111,10 +124,49 @@ export function Home() {
 }
 
 const filterNames = { category: 'Category', type: 'Product type', tag: 'Collection', color: 'Colour', quality: 'Tote quality', fabric: 'Fabric', gsm: 'Fabric weight (GSM)' };
+const browseCategories = ['Tote Bags', 'Apparel', 'Posters', 'Accessories', 'Pouch Bags'];
+const categoriesWithoutTypeFilter = ['Tote Bags', 'Pouch Bags'];
+const legacyCategories = ['Tees', 'Crop Tops'];
 const variantFilters = ['quality', 'color', 'fabric', 'gsm'];
 const scopedFilters = ['tag', ...variantFilters, 'customizable'];
+const shopQueryKeys = [...Object.keys(filterNames), 'minPrice', 'maxPrice', 'customizable', 'page', 'search'];
+const priceLimits = [200, 500, 800, 1000, 1500];
 const matchesCategory = (type, category) => !category || catalogTypes[type]?.[0] === category ||
-  (category === 'Apparel' && ['Tees', 'Crop Tops'].includes(catalogTypes[type]?.[0]));
+  (category === 'Apparel' && legacyCategories.includes(catalogTypes[type]?.[0]));
+
+function readShopFilters(query, routeCategory) {
+  const params = { showcase: true, placement: 'designs', limit: 24 };
+  const category = query.get('category');
+  if (routeCategory || browseCategories.includes(category) || legacyCategories.includes(category)) params.category = routeCategory || category;
+
+  const type = publicProductType(query.get('type'));
+  if (posterTypes.includes(type)) params.category ||= 'Posters';
+  else if (!categoriesWithoutTypeFilter.includes(params.category) && Object.hasOwn(catalogTypes, type) && matchesCategory(type, params.category)) params.type = type;
+
+  for (const key of ['search', 'tag', ...variantFilters]) {
+    const value = query.get(key)?.trim().slice(0, key === 'search' ? 100 : 60);
+    if (value && !(key === 'tag' && value === 'premium')) params[key] = value;
+  }
+  for (const key of ['minPrice', 'maxPrice']) {
+    const value = query.get(key);
+    if (/^\d+(?:\.\d+)?(?:e[+-]?\d+)?$/iu.test(value) && Number.isFinite(Number(value))) params[key] = String(Number(value));
+  }
+  const page = query.get('page');
+  if (/^\d+$/u.test(page) && Number(page) >= 1 && Number(page) <= 100000) params.page = String(Number(page));
+  if (query.get('customizable') === 'true') params.customizable = 'true';
+  return params;
+}
+
+function shopSearchParams(query, params, routeCategory, page) {
+  const next = new URLSearchParams(query);
+  for (const key of shopQueryKeys) {
+    const value = key === 'category' && routeCategory ? undefined : key === 'page' ? page : params[key];
+    if (!value) next.delete(key);
+    else if (next.get(key) !== value || next.getAll(key).length > 1) next.set(key, value);
+  }
+  return next.toString();
+}
+
 export function Shop({ category }) {
   const [query, setQuery] = useSearchParams();
   const location = useLocation();
@@ -122,40 +174,41 @@ export function Shop({ category }) {
   const results = useRef(null);
   const filterButton = useRef(null);
   const advancedButton = useRef(null);
+  const priceFilter = useRef(null);
   const moveToResults = useRef(false);
   const restored = useRef(null);
-  const search = query.get('search') || '';
+  const params = readShopFilters(query, category);
+  const search = params.search || '';
   const [searchDraft, setSearchDraft] = useState(search);
   const [facetState, setFacetState] = useState({});
-  const [facetAttempt, setFacetAttempt] = useState(0);
+  const [facetAttempt, retryFacets] = useCatalogRefresh();
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const params = { showcase: true, placement: 'designs', limit: 24 };
-  for (const key of [...Object.keys(filterNames), 'minPrice', 'maxPrice', 'customizable', 'page']) if (query.get(key)) params[key] = query.get(key);
-  if (search.trim()) params.search = search.trim().slice(0, 100);
-  if (params.type) params.type = publicProductType(params.type);
-  if (params.tag === 'premium') delete params.tag;
-  if (category) params.category = category;
-  if (posterTypes.includes(params.type)) {
-    params.category ||= 'Posters';
-    delete params.type;
-  }
-  if (params.type && !matchesCategory(params.type, params.category)) delete params.type;
   const scopeKey = JSON.stringify({ category: params.category || '', type: params.type || '' });
   const currentFacets = facetState.key === scopeKey ? facetState : {};
   const facets = currentFacets.data || {};
   const verifiedScope = Boolean(facets.scope);
   const variantContext = Boolean(params.category || params.type);
-  const visibleVariants = verifiedScope ? variantFilters.filter(key => variantContext || params[key]) : [];
-  const extra = ['tag', ...visibleVariants].filter(key => facets[key]?.length && (verifiedScope || !variantContext));
-  const canFilterCustom = verifiedScope && facets.customizable;
+  const visibleVariants = variantFilters.filter(key => variantContext || params[key]);
+  const extra = ['tag', ...visibleVariants].filter(key => verifiedScope ? facets[key]?.length : params[key]);
+  const canFilterCustom = Boolean(verifiedScope && facets.customizable);
   const waitingForFacets = !currentFacets.data && !currentFacets.error && scopedFilters.some(key => params[key]);
-  const invalidFilters = scopedFilters.filter(key => params[key] && (key === 'customizable' ? params[key] !== 'true' || !canFilterCustom : !extra.includes(key) || !facets[key]?.includes(params[key])));
+  const invalidFilters = verifiedScope ? scopedFilters.filter(key => params[key] &&
+    (key === 'customizable' ? !canFilterCustom : !facets[key]?.includes(params[key]))) : [];
   for (const key of invalidFilters) delete params[key];
   if (invalidFilters.length) delete params.page;
   const catalogState = useCatalog(waitingForFacets ? null : params, true);
-  const state = waitingForFacets ? { loading: true } : catalogState;
+  const requestedPage = Number(params.page || 1);
+  const totalPages = catalogState.loading ? undefined : catalogState.data?.pagination.totalPages;
+  const lastPage = Math.max(1, totalPages ?? requestedPage);
+  const pageOutOfRange = requestedPage > lastPage;
+  const canonicalPage = pageOutOfRange ? (lastPage > 1 ? String(lastPage) : undefined) : params.page;
+  const cleanQuery = shopSearchParams(query, params, category, canonicalPage);
+  const state = waitingForFacets || pageOutOfRange ? { loading: true } : catalogState;
   useEffect(() => { setSearchDraft(search); }, [search]);
+  useEffect(() => {
+    if (cleanQuery !== query.toString()) setQuery(cleanQuery, { replace: true, state: location.state });
+  }, [cleanQuery, query, setQuery, location.state]);
   useEffect(() => {
     if (state.loading) return;
     if (moveToResults.current) {
@@ -190,24 +243,37 @@ export function Shop({ category }) {
     return next;
   });
   const changePage = page => { moveToResults.current = true; change('page', page); };
-  const page = state.data?.pagination.currentPage || Number(params.page || 1);
-  const options = { category: ['Tote Bags', 'Apparel', 'Tees', 'Crop Tops', 'Posters', 'Accessories', 'Pouch Bags'], ...facets };
+  const page = state.data?.pagination.currentPage || requestedPage;
+  const options = { category: browseCategories, ...facets };
   const selectFilter = key => {
+    if (key === 'type' && categoriesWithoutTypeFilter.includes(params.category)) return null;
     const values = [...new Set([...(options[key] || []), ...(params[key] ? [params[key]] : [])])]
       .filter(value => key !== 'type' || (!posterTypes.includes(value) && matchesCategory(value, params.category)));
     if (!values.length || (key === 'category' && category)) return null;
-    return <label key={key}>{filterNames[key]}<select aria-label={filterNames[key]} value={params[key] || ''} onChange={event => change(key, event.target.value)}><option value="">All</option>{values.map(value => <option value={value} key={value}>{key === 'type' ? typeNames[value] || value : key === 'tag' ? pretty(value) : value}</option>)}</select></label>;
+    const all = key === 'type' ? 'All product types' : key === 'category' ? 'All categories' : 'All';
+    return <label key={key}>{filterNames[key]}<select aria-label={filterNames[key]} value={params[key] || ''} onChange={event => change(key, event.target.value)}><option value="">{all}</option>{values.map(value => <option value={value} key={value}>{key === 'type' ? typeNames[value] || value : key === 'tag' ? pretty(value) : value}</option>)}</select></label>;
   };
+  const primaryFilters = ['category', 'type'].map(selectFilter).filter(Boolean);
+  const hasPrimaryFilters = primaryFilters.length > 0;
+  const showExtraFilters = !hasPrimaryFilters || advancedOpen;
   const activeDetails = [...extra, 'maxPrice', 'customizable', 'minPrice'].filter(key => params[key]);
   const activeExtra = activeDetails.length;
   const activeFilters = activeExtra + Number(!category && !!params.category) + Number(!!params.type);
+  const clearFilters = () => setQuery(old => shopSearchParams(old, { search }, category));
+  const clearButton = activeFilters > 0 && <button type="button" className="gb-text-link gb-filter-reset" onClick={clearFilters}>Clear filters</button>;
   const total = state.data?.pagination.totalProducts;
   const posterGallery = params.category === 'Posters';
+  const shownPriceLimits = [...new Set([...priceLimits, ...(params.maxPrice ? [Number(params.maxPrice)] : [])])].sort((a, b) => a - b);
+  const empty = posterGallery && !search && !activeExtra ? <>No posters are available in this selection. <Link to="/contact" className="gb-text-link">Ask about posters</Link></> : <>
+    No designs match this selection.
+    {activeFilters > 0 && <button type="button" className="gb-text-link" onClick={() => { moveToResults.current = true; clearFilters(); }}>Reset filters</button>}
+    {search && <button type="button" className="gb-text-link" onClick={() => { moveToResults.current = true; change('search', ''); }}>Clear search</button>}
+  </>;
   return <main id="main-content" tabIndex={-1} className={`gb-wrap gb-section gb-shop${posterGallery ? ' gb-poster-shop' : ''}`}><h1>{posterGallery ? 'Posters' : typeNames[params.type] || params.category || 'Explore designs.'}</h1>
     {posterGallery && <p className="gb-intro gb-muted">Pick a design, then choose your size.</p>}
     <form className="gb-shop-search" role="search" onSubmit={event => {
       event.preventDefault();
-      const value = searchDraft.trim();
+      const value = searchDraft.trim().slice(0, 100);
       if (value === search && !query.has('page')) return;
       moveToResults.current = true;
       setFiltersOpen(false);
@@ -227,31 +293,31 @@ export function Shop({ category }) {
       if (event.key === 'Escape' && filtersOpen && filterButton.current?.getClientRects().length) { setFiltersOpen(false); filterButton.current.focus(); }
     }}>
     <div className="gb-filters" role="group" aria-label="Filter designs">
-      <div className="gb-filter-primary">
-        {['category', 'type'].map(selectFilter)}
+      {hasPrimaryFilters && <div className="gb-filter-primary">
+        {primaryFilters}
         <button ref={advancedButton} type="button" className="gb-filter-more" aria-expanded={advancedOpen} aria-controls="shop-advanced-filters" onClick={() => setAdvancedOpen(value => !value)}>{advancedOpen ? 'Fewer filters' : 'More filters'}<ChevronDown size={17} aria-hidden="true" /></button>
-        {activeFilters > 0 && <button type="button" className="gb-text-link gb-filter-reset" onClick={() => setQuery(search ? { search } : {})}>Clear filters</button>}
-      </div>
-      <div className={`gb-filter-reveal${advancedOpen ? ' is-open' : ''}`} id="shop-advanced-filters" inert={advancedOpen ? undefined : ''}>
-        <div className="gb-filter-reveal-inner"><div className="gb-filter-options">
+        {clearButton}
+      </div>}
+      <div className={`gb-filter-reveal${showExtraFilters ? ' is-open' : ''}`} id="shop-advanced-filters" inert={showExtraFilters ? undefined : ''}>
+        <div className="gb-filter-reveal-inner"><div className={`gb-filter-options${hasPrimaryFilters ? '' : ' gb-filter-options--direct'}`}>
           {extra.map(selectFilter)}
-          <label>Maximum starting price<select value={params.maxPrice || ''} onChange={event => change('maxPrice', event.target.value)}><option value="">Any price</option>{[200, 500, 800, 1000, 1500].map(value => <option key={value} value={value}>₹{value}</option>)}</select></label>
-          {canFilterCustom && <label className="gb-checkbox"><input type="checkbox" checked={params.customizable === 'true'} onChange={event => change('customizable', event.target.checked ? 'true' : '')} /> Customizable only</label>}
+          <label>Maximum starting price<select ref={priceFilter} value={params.maxPrice || ''} onChange={event => change('maxPrice', event.target.value)}><option value="">Any price</option>{shownPriceLimits.map(value => <option key={value} value={value}>{rupees(value)}</option>)}</select></label>
+          {(canFilterCustom || params.customizable) && <label className="gb-checkbox"><input type="checkbox" checked={params.customizable === 'true'} onChange={event => change('customizable', event.target.checked ? 'true' : '')} /> Customizable only</label>}
+          {!hasPrimaryFilters && clearButton}
         </div>
         {params.maxPrice && <p className="gb-filter-note">Uses the advertised minimum. Quotation-only items are excluded.</p>}
-        {currentFacets.error && <p className="gb-filter-note">Some filters are unavailable. <button type="button" className="gb-text-link" onClick={() => setFacetAttempt(value => value + 1)}>Retry filters</button></p>}
         </div>
       </div>
+      {currentFacets.error && <p className="gb-filter-note" role="status">Some filter options couldn’t load. <button type="button" className="gb-text-link" onClick={retryFacets}>Retry filters</button></p>}
       {activeDetails.length > 0 && <div className="gb-filter-chips" role="group" aria-label="Applied filters">{activeDetails.map(key => {
-        const label = key === 'customizable' ? 'Customizable only' : key === 'maxPrice' ? `Up to ₹${params[key]}` : key === 'minPrice' ? `From ₹${params[key]}` : key === 'tag' ? pretty(params[key]) : key === 'gsm' ? `${params[key]} GSM` : params[key];
-        return <button key={key} type="button" aria-label={`Remove filter: ${label}`} onClick={() => { advancedButton.current?.focus(); change(key, ''); }}>{label}<X size={14} aria-hidden="true" /></button>;
+        const label = key === 'customizable' ? 'Customizable only' : key === 'maxPrice' ? `Up to ${rupees(Number(params[key]))}` : key === 'minPrice' ? `From ${rupees(Number(params[key]))}` : key === 'tag' ? pretty(params[key]) : key === 'gsm' ? `${params[key]} GSM` : params[key];
+        return <button key={key} type="button" aria-label={`Remove filter: ${label}`} onClick={() => { (advancedButton.current || priceFilter.current)?.focus(); change(key, ''); }}>{label}<X size={14} aria-hidden="true" /></button>;
       })}</div>}
     </div>
     <button type="button" className="gb-button gb-filter-done" onClick={() => { setFiltersOpen(false); results.current?.focus({ preventScroll: true }); results.current?.scrollIntoView({ block: 'start' }); }}>Show results</button>
     </div>
     </div>
-    <CatalogState state={state} priority browse={{ key: location.key, path: location.pathname + location.search }}
-      empty={posterGallery && !params.search && !activeExtra ? <>No posters are available in this selection. <Link to="/contact" className="gb-text-link">Ask about posters</Link></> : 'No designs match this selection.'} />
+    <CatalogState state={state} priority browse={{ key: location.key, path: location.pathname + location.search }} empty={empty} />
     {state.data?.pagination.totalPages > 1 && <nav className="gb-pagination" aria-label="Catalog pages"><button disabled={state.loading || page <= 1} onClick={() => changePage(page - 1)}>Previous</button><span>Page {page} of {state.data.pagination.totalPages}</span><button disabled={state.loading || page >= state.data.pagination.totalPages} onClick={() => changePage(page + 1)}>Next</button></nav>}
   </main>;
 }
@@ -266,6 +332,4 @@ function FAQList() {
   </div>;
 }
 export function FAQs() { return <main id="main-content" className="gb-wrap gb-section"><h1>FAQs</h1><FAQList /></main>; }
-export function Story() { return <main id="main-content" tabIndex={-1} className="gb-wrap gb-section gb-story"><div><p className="gb-kicker">Our story</p><h1>Groovy Bugz.</h1><p className="gb-intro">We’re a Kolkata merchandise brand with a love for music-inspired artwork. Our original designs are made to be worn, carried and put up on the wall.</p><p className="gb-intro">Choose a design from the showcase or make something personal with us. We’ll confirm the details with you before production begins.</p><Link className="gb-button" to="/shop">Explore designs <ArrowUpRight size={18} aria-hidden="true" /></Link></div><div className="gb-workshop-photo"><img src="/images/archive-locket.webp" alt="Wooden locket with Radiohead artwork" /></div></main>; }
-export function Contact() { const email = import.meta.env.VITE_CONTACT_EMAIL; return <main id="main-content" className="gb-wrap gb-section"><h1>Contact</h1><p className="gb-intro">Ask us about a product, an idea, or an existing request. Include your request reference if you have one.</p><div className="gb-actions"><a className="gb-button" href="https://www.instagram.com/groovy.bugz/" target="_blank" rel="noreferrer"><Instagram size={18} aria-hidden="true" /> Instagram</a>{email && <a className="gb-button gb-outline" href={`mailto:${email}`}><Mail size={18} aria-hidden="true" /> Email us</a>}</div><ContactForm /></main>; }
 export function StoreFooter() { return <footer className="gb-footer"><div className="gb-wrap"><Link className="gb-brand" to="/">Groovy Bugz</Link><p>Original artwork. Made to order.</p><nav aria-label="Footer"><Link to="/our-story">Our Story</Link><Link to="/faqs">FAQs</Link><Link to="/contact">Contact</Link><a href="https://www.instagram.com/groovy.bugz/" target="_blank" rel="noreferrer">Instagram</a></nav></div></footer>; }

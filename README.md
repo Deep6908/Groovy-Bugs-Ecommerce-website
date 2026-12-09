@@ -85,12 +85,23 @@ npm run dev
 # The frontend will start on http://localhost:5173
 ```
 
+### Email alerts for staff
 
-### Staff email alerts
+Newly saved requests can trigger a staff email through Resend. The email contains the request reference and a link to the protected admin dashboard. For a local inbox test, create a sending API key, use `onboarding@resend.dev` as the sender, and use the email address on your Resend account as the recipient. For ongoing use, verify a domain you own and choose a sender address on that domain. [Resend test sender](https://resend.com/changelog/v0-integration) · [Resend domain setup](https://resend.com/docs/dashboard/domains/introduction)
 
-Set the server-only `RESEND_API_KEY`, `OWNER_EMAIL_FROM`, `OWNER_EMAIL_TO`, and `STAFF_ORIGIN` in the target environment. Use a sender authorized by Resend and set `STAFF_ORIGIN` to the exact HTTPS origin of the storefront, with no path or trailing slash. For a protected preview, use the normal Vercel access flow and keep the database, Clerk identities and inbox isolated from production.
+Set `RESEND_API_KEY`, `OWNER_EMAIL_FROM`, `OWNER_EMAIL_TO`, and `STAFF_ORIGIN` in [the backend environment](backend/.env.example). `STAFF_ORIGIN` is the HTTPS address of the storefront for those requests, with no path or trailing slash. Restart the backend to load the values.
 
-A newly saved request triggers at most one email attempt. Emails contain only the request reference and a link to the protected dashboard. The dashboard lists saved requests even when a send fails or its outcome is uncertain. **Accepted by provider** shows API acceptance. Confirm inbox receipt separately.
+The Contact form shares `RESEND_API_KEY` and `OWNER_EMAIL_FROM`. It sends questions, feedback and reviews to `groovy.bugz1@gmail.com`, with the customer’s email as Reply-To. Resend’s test sender works only for the mailbox associated with the Resend account. Use a verified sender domain for production.
+
+Submit a synthetic request and check both the inbox and **Admin requests**. **Accepted by provider** means Resend accepted the email. Inbox delivery is verified separately. The app makes one email attempt per newly saved request. Earlier requests and repeat submissions of the same request trigger zero sends. Requests remain available in the dashboard if an email fails or its outcome is uncertain.
+
+### Automatic WhatsApp alerts for staff
+
+In WhatsApp Manager, create a text template named `groovybugz_new_request` in English (US). Use one positional body variable for the request reference. Example body wording is “New Groovy Bugz order request {{1}} is ready for review in Admin requests.” If you add a button, use a fixed URL to your protected `/admin/orders` page. Wait for Meta to approve the template. [Meta Cloud API setup](https://developers.facebook.com/documentation/business-messaging/whatsapp/overview)
+
+In `backend/.env` locally or server environment variables on Vercel, set `WHATSAPP_TRANSPORT=meta` and the five `WHATSAPP_*` provider values in [backend/.env.example](backend/.env.example). Use the sending number’s Phone Number ID, the Graph API version shown in the Meta setup, and an access token with WhatsApp messaging permission. Set `OWNER_WHATSAPP_NUMBER` to the staff recipient with country code. If using Meta’s test number, add that staff number as a test recipient. Restart the backend or redeploy the configured environment.
+
+Submit one synthetic request in development and verify that it appears in Admin requests and that the staff phone receives the alert. Meta acceptance appears as **Accepted by provider**. Saved requests remain in the dashboard if sending fails. Staff can send individual alerts for earlier unconfigured requests from their details.
 
 ## 🤝 Contributing
 We welcome contributions! Please review our [CONTRIBUTING.md](./CONTRIBUTING.md) guide before submitting pull requests.

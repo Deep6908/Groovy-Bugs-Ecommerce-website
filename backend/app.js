@@ -7,6 +7,8 @@ import { createAuth } from './middleware/auth.js';
 import { accessService } from './services/requestAccess.js';
 import { notificationService } from './services/notifications.js';
 import { ownerEmailService } from './services/ownerEmail.js';
+import { resendTransport } from './services/resend.js';
+import { sendContact } from './routes/contact.js';
 import { configurationErrors } from './runtime.js';
 import products from './routes/products.js';
 import cart from './routes/cart.js';
@@ -26,6 +28,7 @@ export function createApp(options = {}) {
   app.locals.access = accessService(options.requestSecret);
   app.locals.notifications = notificationService(options.notification);
   app.locals.ownerEmail = ownerEmailService(options.ownerEmail);
+  app.locals.contactMail = resendTransport(options.contactMail);
   app.locals.references = referenceService(options.referenceStorage);
   app.use(helmet({ contentSecurityPolicy: false, referrerPolicy: { policy: 'no-referrer' } }));
   app.use('/api', (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
@@ -41,6 +44,9 @@ export function createApp(options = {}) {
   const readLimiter = rateLimit({ windowMs: 60000, limit: 240, standardHeaders: true, legacyHeaders: false });
   const writeLimiter = rateLimit({ windowMs: 15 * 60000, limit: 60, standardHeaders: true, legacyHeaders: false });
   app.use('/api', (req, res, next) => options.disableRateLimit ? next() : (req.method === 'GET' ? readLimiter : writeLimiter)(req, res, next));
+  const contactLimiter = rateLimit({ windowMs: 15 * 60000, limit: 10, standardHeaders: true, legacyHeaders: false,
+    message: { message: 'Too many messages in a short time. Try again later or email us directly below.' } });
+  app.post('/api/contact', options.disableRateLimit ? (req, res, next) => next() : contactLimiter, sendContact);
   app.use('/api', (req, res, next) => mongoose.connection.readyState === 1 ? next() : res.status(503).json({ message: 'Service temporarily unavailable; please retry' }));
   app.use('/api/products', products); app.use('/api/cart', cart); app.use('/api/orders', orders); app.use('/api/users', users); app.use('/api/auth', auth);
   app.use('/api/references', references);

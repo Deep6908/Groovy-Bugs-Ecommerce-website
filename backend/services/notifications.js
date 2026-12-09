@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import Order from '../models/Order.js';
 import { phone, fail } from '../lib/validation.js';
+import { createMetaWhatsAppTransport } from './metaWhatsApp.js';
 
 const truncate = (value, length) => value.slice(0, length).replace(/[\uD800-\uDBFF]$/u, '');
 const line = value => `> ${truncate(String(value || 'Not provided').replace(/https?:\/\/\S+|www\.\S+/giu, '[link omitted]').replace(/\s+/gu, ' '), 500)}`;
@@ -22,16 +23,17 @@ export const unconfiguredTransport = { configured: false, async send() { throw n
 // Only used by test code through dependency injection, never selected by runtime env.
 export const mockTransport = outcome => ({ configured: true, async send() { return outcome; } });
 
-export function notificationService({ transport = unconfiguredTransport, ownerNumber = process.env.OWNER_WHATSAPP_NUMBER, staffOrigin = process.env.STAFF_ORIGIN, timeoutMs = 10000 } = {}) {
+export function notificationService({ transport, ownerNumber = process.env.OWNER_WHATSAPP_NUMBER, staffOrigin = process.env.STAFF_ORIGIN, timeoutMs = 10000 } = {}) {
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 10000) throw new Error('Invalid notification timeout');
   let destination = '';
-  if (ownerNumber) destination = phone(ownerNumber);
-  if (transport.configured && !destination) throw new Error('OWNER_WHATSAPP_NUMBER required');
+  if (ownerNumber) { try { destination = phone(ownerNumber); } catch { /* Invalid destinations are unavailable. */ } }
+  const sender = destination ? transport ?? createMetaWhatsAppTransport() ?? unconfiguredTransport : unconfiguredTransport;
+  const setupRequired = process.env.WHATSAPP_TRANSPORT === 'meta' && !sender.configured;
   const manualUrl = order => destination ? `https://wa.me/${destination.slice(1)}?text=${encodeURIComponent(ownerMessage(order, staffOrigin))}` : null;
   const attempt = async (id, actor) => {
     let order = await Order.findById(id);
     if (!order || order.contractVersion !== 2) fail('Request not found', 404);
-    if (!transport.configured) return order; // Explicitly unconfigured; no fabricated send.
+    if (!sender.configured) return order; // Explicitly unconfigured; no fabricated send.
     // A worker could have died after sending. Never steal/re-send an expired claim.
     if (order.notification.status === 'processing' && Date.now() - new Date(order.notification.attemptedAt).getTime() > 90000) {
       await Order.updateOne({ _id: id, 'notification.status': 'processing', 'notification.attemptId': order.notification.attemptId }, {
@@ -52,7 +54,7 @@ export function notificationService({ transport = unconfiguredTransport, ownerNu
     const controller = new AbortController();
     try {
       // Completion is awaited inside this invocation. Timeouts are ambiguous, not retryable.
-      result = await Promise.race([transport.send({ to: destination, message: ownerMessage(order, staffOrigin), idempotencyKey: attemptId, signal: controller.signal }),
+      result = await Promise.race([sender.send({ to: destination, reference: order.orderNumber, signal: controller.signal }),
         new Promise(resolve => { timer = setTimeout(() => { controller.abort(); resolve({ status: 'unknown', code: 'timeout' }); }, timeoutMs); })]);
     } catch { result = { status: 'unknown', code: 'transport_exception' }; }
     finally { clearTimeout(timer); controller.abort(); }
@@ -68,5 +70,5 @@ export function notificationService({ transport = unconfiguredTransport, ownerNu
     });
     return Order.findById(id);
   };
-  return { configured: transport.configured, manualUrl, attempt };
+  return { configured: sender.configured, setupRequired, manualUrl, attempt };
 }

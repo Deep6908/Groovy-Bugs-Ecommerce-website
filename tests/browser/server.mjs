@@ -17,23 +17,21 @@ await mongoose.connect(mongo.getUri(), { dbName: 'groovy_browser_disposable', au
 await Promise.all([User.createIndexes(), Product.createIndexes(), Cart.createIndexes(), Order.createIndexes()]);
 let outcome = { status: 'failed', retryable: true, code: 'temporary_unavailable' };
 const directory = await mkdtemp(path.join(tmpdir(), 'groovy-browser-references-'));
-const staffEmails = [];
 const app = createApp({ identity: { verify: async token => {
   if (!['customer', 'other', 'admin'].includes(token)) throw Error('invalid'); return { sub: `test-${token}`, sid: 'test-session' };
 } }, requestSecret: 'browser-test-only-secret-32-characters', configurationCheck: () => [], disableRateLimit: true,
 referenceStorage: { directory, bucket: '' },
+contactMail: {
+  env: { RESEND_API_KEY: 'browser-test-key', OWNER_EMAIL_FROM: 'sender@example.invalid' },
+  sendRequest: async () => Response.json({ id: 'browser-test-contact' }),
+},
 ownerEmail: {
   env: { RESEND_API_KEY: 'browser-test-key', OWNER_EMAIL_FROM: 'sender@example.invalid', OWNER_EMAIL_TO: 'team@example.invalid', STAFF_ORIGIN: 'https://store.example.invalid' },
-  sendRequest: async (_url, options) => {
-    staffEmails.push(JSON.parse(options.body));
-    return Response.json({ id: 'synthetic-email' });
-  },
+  sendRequest: async () => Response.json({ id: 'browser-test-email' }),
 },
 notification: { transport: { configured: true, async send() { return outcome; } }, ownerNumber: '+919876543210' } });
 const host = express(); host.use(express.json());
-host.get('/__test/staff-emails', (req, res) => res.json(staffEmails));
 host.post('/__test/reset', async (req, res) => {
-  staffEmails.length = 0;
   await Promise.all([User.deleteMany({}), Product.deleteMany({}), Cart.deleteMany({}), Order.deleteMany({})]);
   await User.create(['customer', 'other', 'admin'].map(role => ({ clerkId: `test-${role}`, email: `${role}@example.invalid`, firstName: 'Synthetic', role: role === 'admin' ? 'admin' : 'customer' })));
   const product = await Product.create({ name: 'Browser synthetic tee', description: 'Synthetic', category: 'Tees', price: 500, image: '/images/logo.jpg', sizes: [{ size: 'M', price: 550 }], featured: true });
@@ -60,6 +58,8 @@ host.post('/__test/showcase', async (req, res) => {
       { key: 'standard-natural', quality: 'Standard', color: 'Natural', priceType: 'range', price: 350, priceMax: 400 },
       { key: 'premium-black', quality: 'Premium', color: 'Black', priceType: 'range', price: 450, priceMax: 500 },
     ] },
+    ...(req.query.withCropTop === 'true' ? [{ ...common, name: 'Synthetic Crop Top', designName: 'Synthetic Crop Top', catalogKey: 'browser-crop', slug: 'browser-crop', productType: 'crop-top', price: 600, priceMax: 650, variants: [{ key: 'black-m', size: 'M', color: 'Black', priceType: 'range', price: 600, priceMax: 650 }] }] : []),
+    ...(req.query.withPouch === 'true' ? [{ ...common, name: 'Synthetic Pouch', designName: 'Synthetic Pouch', catalogKey: 'browser-pouch', slug: 'browser-pouch', productType: 'pouch', price: 170, priceMax: 200 }] : []),
   ] });
   await Product.insertMany(products); res.json({ saved: true });
 });
