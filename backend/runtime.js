@@ -16,7 +16,17 @@ export function configurationErrors() {
 let connecting;
 export async function ensureConnection() {
   if (configurationErrors().length) throw new Error('Required configuration unavailable');
+  if (connecting) return connecting;
   if (mongoose.connection.readyState === 1) return;
-  if (!connecting) connecting = mongoose.connect(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 5000, maxPoolSize: 5, autoIndex: false }).catch(() => { connecting = null; throw new Error('Database unavailable'); });
-  await connecting;
+
+  connecting = (async () => {
+    try {
+      // A resumed serverless instance can still hold a client with stale heartbeats.
+      if (mongoose.connection.getClient()) await mongoose.connection.close();
+      await mongoose.connect(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 5000, maxPoolSize: 5, autoIndex: false });
+    } catch {
+      throw new Error('Database unavailable');
+    }
+  })().finally(() => { connecting = undefined; });
+  return connecting;
 }
