@@ -110,8 +110,8 @@ export function Home() {
           <span className="gb-collection-label"><strong>{name}</strong><ArrowUpRight size={17} aria-hidden="true" /></span>
         </Link>)}
         <Link to="/posters" className="gb-poster-collection">
-          <div className="gb-collection-image"><CatalogPhoto src={posterCover} sizes="(max-width: 688px) 145px, 200px" alt="" loading="lazy" /></div>
-          <span className="gb-collection-label"><span><strong>Posters</strong><small>A4 and 13 × 19 in</small></span><ArrowUpRight size={17} aria-hidden="true" /></span>
+          <div className="gb-collection-image"><CatalogPhoto src={posterCover} sizes="(min-width: 82rem) 15rem, (min-width: 58rem) 20vw, (min-width: 43rem) 33vw, 50vw" alt="" loading="lazy" /></div>
+          <span className="gb-collection-label"><strong>Posters</strong><ArrowUpRight size={17} aria-hidden="true" /><small>A4 and 13&nbsp;×&nbsp;19&nbsp;in</small></span>
         </Link>
       </div>
     </section>

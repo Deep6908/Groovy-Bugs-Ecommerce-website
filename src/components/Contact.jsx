@@ -63,8 +63,8 @@ export default function Contact() {
         animate={{ opacity: 1, y: 0, rotate: 0 }}
         whileHover={reduceMotion ? undefined : { y: -3 }}
         transition={{ duration: reduceMotion ? 0 : .42, ease: 'easeOut' }}>
-        <img className="gb-contact-stall-photo" src="/images/contact-stall.webp" width="720" height="960" loading="lazy" decoding="async"
-          alt="A Groovy Bugz team member behind the college-fest stall, with printed merch and handwritten signs on the table" />
+        <img className="gb-contact-stall-photo" src="/images/contact-merch-table.webp" width="720" height="960" loading="lazy" decoding="async"
+          alt="A Groovy Bugz team member in a Fleetwood Mac T-shirt behind a table of printed merch" />
         <figcaption>
           <div>
             <p className="gb-kicker">From our merch table</p>

@@ -37,8 +37,8 @@ test('contact keeps the draft on failure and confirms a successful retry', async
 test('guest request persists, failed notification remains visible, admin transitions/retry and logout are honest', async ({ page, request }) => {
   await page.goto(`/product/${productId}`);
   await page.getByLabel('Size', { exact: true }).selectOption('M');
-  await page.getByRole('button', { name: /Add to request/i }).click();
-  await page.goto('/cart');
+  await page.getByRole('button', { name: /Add to cart/i }).click();
+  await page.goto('/cart/review');
   await page.getByLabel('Your name', { exact: true }).fill('Synthetic browser customer');
   await page.getByLabel('Phone with country code').fill('+919876543210');
   await page.getByRole('button', { name: 'Submit order request', exact: true }).click();
@@ -46,6 +46,9 @@ test('guest request persists, failed notification remains visible, admin transit
   const share = page.getByRole('link', { name: 'Send request on WhatsApp' });
   const shareInstructions = page.getByText('Press Send in WhatsApp to share your request with us.');
   await expect(share).toHaveAccessibleDescription('Press Send in WhatsApp to share your request with us.');
+  const newRequestMessage = new URL(await share.getAttribute('href')).searchParams.get('text');
+  expect(newRequestMessage).toContain('GROOVY BUGZ — NEW ORDER REQUEST');
+  expect(newRequestMessage).toContain('REQUESTED ITEMS');
   await expect(page.getByRole('link', { name: 'Continue browsing' })).toBeEnabled();
   const desktop = page.viewportSize();
   await page.setViewportSize({ width: 375, height: 812 });
@@ -101,9 +104,112 @@ test('guest request persists, failed notification remains visible, admin transit
   await expect(page.getByText('Synthetic browser customer', { exact: true })).toHaveCount(0);
   expect(reference).toContain('GB-');
 });
+test('a narrow guest cart combines categories and submits one corrected request', async ({ page, request }) => {
+  await request.post('http://127.0.0.1:5299/__test/showcase');
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto('/cart/review');
+  await expect(page.getByRole('link', { name: 'Explore designs' })).toBeVisible();
+  await expect(page.getByLabel('Your name', { exact: true })).toHaveCount(0);
+  for (const [index, slug] of ['browser-tote', 'browser-riff', 'browser-poster'].entries()) {
+    const productPath = `/product/${slug}`;
+    await page.goto(productPath);
+    if (slug === 'browser-tote') await page.getByLabel('Quality').selectOption('Standard');
+    if (slug === 'browser-riff') {
+      await page.getByRole('radio', { name: 'M', exact: true }).check();
+      await page.getByRole('radio', { name: 'Black', exact: true }).check();
+    }
+    await page.getByRole('button', { name: 'Add to cart' }).click();
+    await expect(page.getByRole('link', { name: `Request cart (${index + 1})` })).toBeVisible();
+    await expect(page.getByText('Added to cart', { exact: true })).toBeVisible();
+    await expect(page).toHaveURL(productPath);
+    if (slug === 'browser-riff') await expect(page.getByRole('radio', { name: 'Black', exact: true })).toBeChecked();
+  }
+  await page.getByRole('link', { name: 'Request cart (3)' }).click();
+  await expect(page.getByRole('heading', { name: 'Your cart' })).toBeVisible();
+  await page.reload();
+  const items = page.getByRole('region', { name: 'Selected items' }).getByRole('article');
+  await expect(items).toHaveCount(3);
+  await expect(page.locator('.gb-cart-thumbnail')).toHaveCount(3);
+  await expect(page.getByLabel('Your name', { exact: true })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+
+  await page.getByRole('link', { name: 'Edit selection for Synthetic Record Tote' }).focus();
+  await page.keyboard.press('Enter');
+  await page.getByLabel('Quality').selectOption('Premium');
+  await page.getByLabel('Quantity', { exact: true }).fill('2');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByRole('heading', { name: 'Your cart' })).toBeFocused();
+  await expect(items).toHaveCount(3);
+  await page.getByRole('link', { name: 'Continue to request' }).click();
+  await expect(page.getByRole('heading', { name: 'Contact and delivery' })).toBeFocused();
+  const name = page.getByLabel('Your name', { exact: true });
+  await name.fill('Synthetic mixed cart customer');
+  await page.getByLabel('Phone with country code').fill('+919876543210');
+  await page.getByLabel('Delivery city for Kolkata-only posters').fill('Mumbai');
+  await page.getByLabel('Delivery address in Kolkata').fill('Synthetic test address');
+  await page.getByRole('button', { name: 'Submit order request' }).click();
+  const deliveryError = page.getByRole('alert').filter({ hasText: 'only for delivery in Kolkata' });
+  await expect(deliveryError).toContainText('Synthetic Large Poster');
+  await deliveryError.getByRole('link', { name: 'Edit cart' }).click();
+  await page.getByRole('button', { name: 'Remove Synthetic Large Poster' }).click();
+  await expect(items).toHaveCount(2);
+  await page.getByRole('link', { name: 'Continue to request' }).click();
+  await expect(name).toHaveValue('Synthetic mixed cart customer');
+  await expect(page.getByLabel('Phone with country code')).toHaveValue('+919876543210');
+  await expect(page.getByLabel('Delivery city', { exact: true })).toHaveValue('Mumbai');
+  await page.getByRole('button', { name: 'Submit order request' }).click();
+  await expect(page.getByRole('heading', { name: 'Request saved' })).toBeVisible();
+  await expect(page.getByText(/^Reference:/u)).toHaveCount(1);
+  await expect(page.getByRole('link', { name: 'Request cart (0)' })).toBeVisible();
+  const list = await request.get('http://127.0.0.1:5299/api/orders', { headers: { Authorization: 'Bearer admin' } });
+  expect(list.ok()).toBe(true);
+  const { orders } = await list.json();
+  expect(orders).toHaveLength(1);
+  await expect(page.getByText(/^Reference:/u)).toContainText(orders[0].orderNumber);
+  expect(orders[0].items).toEqual([
+    expect.objectContaining({ name: 'Synthetic Record Tote', quantity: 2, options: expect.objectContaining({ quality: 'Premium', color: 'Black' }) }),
+    expect.objectContaining({ name: 'Synthetic Riff Tee', quantity: 1, options: expect.objectContaining({ size: 'M', color: 'Black', gsm: '180' }) }),
+  ]);
+});
+
+test('the cart confirmation and review handoff fit phone, tablet and desktop widths', async ({ page, request }) => {
+  await request.post('http://127.0.0.1:5299/__test/showcase');
+  for (const [width, height] of [[320, 740], [384, 854], [768, 1024], [1032, 1376], [1440, 900]]) {
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ reducedMotion: width === 320 ? 'reduce' : 'no-preference' });
+    await page.goto('/product/browser-tote');
+    await page.getByLabel('Quality').selectOption('Standard');
+    const add = page.getByRole('button', { name: 'Add to cart' });
+    await add.click();
+    const viewCart = page.getByRole('link', { name: 'View cart' });
+    const toast = page.locator('.gb-cart-toast');
+    await expect(viewCart).toBeInViewport();
+    await expect(toast.getByRole('button', { name: 'close' })).toBeInViewport();
+    expect(await toast.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await viewCart.click();
+    await expect(page.getByRole('heading', { name: 'Your cart' })).toBeVisible();
+    const subtotal = page.getByRole('region', { name: 'Price estimate' });
+    await expect(subtotal.getByText('Estimated item subtotal')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    const next = page.getByRole('link', { name: 'Continue to request' });
+    await next.focus();
+    await page.keyboard.press('Enter');
+    const details = page.getByRole('heading', { name: 'Contact and delivery' });
+    await expect(details).toBeFocused();
+    await expect.poll(async () => {
+      const heading = await details.boundingBox();
+      const nav = await page.locator('.gb-header').boundingBox();
+      return heading.y >= nav.y + nav.height && heading.y + heading.height < height;
+    }).toBe(true);
+    await page.keyboard.press('Tab');
+    await expect(page.getByLabel('Your name', { exact: true })).toBeFocused();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+});
+
 test('save failure retains cart/form and retry recovers same idempotency key', async ({ page }) => {
   await page.goto(`/product/${productId}`); await page.getByLabel('Size', { exact: true }).selectOption('M');
-  await page.getByRole('button', { name: /Add to request/i }).click(); await page.goto('/cart');
+  await page.getByRole('button', { name: /Add to cart/i }).click(); await page.goto('/cart/review');
   await page.getByLabel('Your name', { exact: true }).fill('Retained synthetic customer'); await page.getByLabel('Phone with country code').fill('+919876543210');
   let firstKey; let calls = 0;
   await page.route('**/api/orders', async route => {
@@ -192,17 +298,17 @@ test('admin populated search/filter/pagination, failed status feedback and avail
   await expect(listing.getByText('Out of stock', { exact: true })).toBeVisible();
   await listing.click();
   await expect(page.getByRole('heading', { name: 'Out of stock', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Add to request' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Add to cart' })).toHaveCount(0);
   const restored = await request.patch(`http://127.0.0.1:5299/api/products/${productId}/stock`, {
     headers: { Authorization: 'Bearer admin' }, data: { inStock: true },
   });
   expect(restored.ok()).toBe(true);
   await page.getByRole('button', { name: 'Check stock again' }).click();
-  await expect(page.getByRole('button', { name: 'Add to request' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Add to cart' })).toBeEnabled();
   await expect(page.getByRole('heading', { name: 'Out of stock', exact: true })).toHaveCount(0);
 });
 test('new cart edits made while a request is saving survive durable acceptance', async ({ page }) => {
-  await page.goto(`/product/${productId}`); await page.getByRole('button', { name: /Add to request/i }).click(); await page.goto('/cart');
+  await page.goto(`/product/${productId}`); await page.getByRole('button', { name: /Add to cart/i }).click(); await page.goto('/cart/review');
   await page.getByLabel('Your name', { exact: true }).fill('Concurrent synthetic customer'); await page.getByLabel('Phone with country code').fill('+919876543210');
   let release, saved;
   const gate = new Promise(resolve => { release = resolve; }); const committed = new Promise(resolve => { saved = resolve; });
@@ -213,7 +319,10 @@ test('new cart edits made while a request is saving survive durable acceptance',
   await expect(saving.locator('.gb-bug-route')).toHaveCSS('animation-name', 'gb-track-walk');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(saving.locator('.gb-bug-route')).toHaveCSS('animation-name', 'none');
-  await page.getByRole('button', { name: 'Increase Browser synthetic tee', exact: true }).click(); release();
+  await page.getByRole('link', { name: 'Edit cart' }).click();
+  await page.getByRole('button', { name: 'Increase Browser synthetic tee', exact: true }).click();
+  await expect(page.getByText(/Quantity: 2/)).toBeVisible();
+  release();
   await expect(page.getByRole('heading', { name: 'Request saved' })).toBeVisible();
   await expect(page.locator('.gb-bug-saved .gb-bug-route')).toHaveCSS('animation-name', 'none');
   await page.goto('/cart'); await expect(page.getByText(/Quantity: 2/)).toBeVisible();
@@ -239,9 +348,10 @@ test('mobile keyboard navigation and original and custom journeys retain the cat
   await expect(page.getByLabel('Describe your idea or requested changes')).toHaveCount(0);
   await page.getByRole('radio', { name: 'M', exact: true }).check();
   await page.getByRole('radio', { name: 'Black', exact: true }).check();
-  await page.getByRole('button', { name: 'Add to request' }).click();
-  await expect(page.getByText('Estimated item subtotal · ₹850–₹900')).toBeVisible();
-  await expect(page.getByText('Shipping calculated separately. We confirm the final amount before payment.')).toBeVisible();
+  await page.getByRole('button', { name: 'Add to cart' }).click();
+  await page.getByRole('link', { name: 'View cart' }).click();
+  await expect(page.getByRole('region', { name: 'Price estimate' }).getByText('₹850–₹900', { exact: true })).toBeVisible();
+  await expect(page.getByText('Shipping is calculated separately. We’ll confirm the final amount before sharing prepayment instructions.')).toBeVisible();
   await page.goto('/product/browser-riff');
   await page.getByRole('radio', { name: 'M', exact: true }).check();
   await page.getByRole('radio', { name: 'Black', exact: true }).check();
@@ -250,11 +360,11 @@ test('mobile keyboard navigation and original and custom journeys retain the cat
   await page.getByLabel('Describe your idea or requested changes').fill('Synthetic edit');
   const reference = await sharp({ create: { width: 20, height: 20, channels: 3, background: '#af3329' } }).png().toBuffer();
   await page.getByLabel('Reference images (optional)', { exact: true }).setInputFiles({ name: 'synthetic.png', mimeType: 'image/png', buffer: reference });
-  await page.getByRole('button', { name: 'Continue to request' }).click();
-  await expect(page.getByText('Customization request · Synthetic edit · 1 reference image(s)')).toBeVisible();
+  await page.getByRole('button', { name: 'Add to cart' }).click();
+  await page.getByRole('link', { name: 'View cart' }).click();
+  await expect(page.getByText('1 reference image', { exact: true })).toBeVisible();
   await expect(page.getByText('M · Black · 180 GSM', { exact: true })).toHaveCount(2);
-  const customLine = page.getByRole('article').filter({ hasText: 'Customization request · Synthetic edit' });
-  await page.getByRole('button', { name: 'Edit items', exact: true }).click();
+  const customLine = page.getByRole('article').filter({ hasText: 'Synthetic edit' });
   await customLine.getByRole('link', { name: 'Edit selection for Synthetic Riff Tee' }).click();
   await expect(page.getByLabel('Describe your idea or requested changes')).toHaveValue('Synthetic edit');
   await expect(page.getByText('Saved reference 1', { exact: true })).toBeVisible();
@@ -264,6 +374,7 @@ test('mobile keyboard navigation and original and custom journeys retain the cat
   await page.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect(page.getByText('L · White · 180 GSM', { exact: true })).toBeVisible();
   await expect(page.getByText('M · Black · 180 GSM', { exact: true })).toHaveCount(1);
+  await page.getByRole('link', { name: 'Continue to request' }).click();
   await expect(page.getByLabel('Delivery city', { exact: true })).toBeHidden();
   await page.getByLabel('Your name', { exact: true }).fill('Synthetic artwork customer');
   await page.getByLabel('Phone with country code').fill('+919876543210');
@@ -525,11 +636,11 @@ test('mobile loading follows each layout and preserves drafts already being fill
     releaseProduct();
     await expect(page.getByRole('heading', { name: 'Synthetic Record Tote' })).toBeVisible();
     await page.getByRole('combobox', { name: 'Quality' }).selectOption('Standard');
-    await page.getByRole('button', { name: 'Add to request' }).click();
-    await expect(page.getByText('Added Synthetic Record Tote to your request.', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Add to cart' }).click();
+    await expect(page.getByText('Added to cart', { exact: true })).toBeVisible();
     await page.route('**/api/cart/test-customer', hold(cart));
-    await page.goto('/cart');
-    await expect(page.getByRole('status').filter({ hasText: 'Loading your request cart…' })).toBeVisible();
+    await page.goto('/cart/review');
+    await expect(page.getByRole('status').filter({ hasText: 'Loading your cart…' })).toBeVisible();
     const name = page.getByLabel('Your name', { exact: true });
     const submit = page.getByRole('button', { name: 'Submit order request' });
     await name.fill('Synthetic draft during loading');
@@ -540,9 +651,12 @@ test('mobile loading follows each layout and preserves drafts already being fill
     await expect(submit).toBeEnabled();
     await page.goto('/profile');
     await expect(page.getByRole('status').filter({ hasText: 'Loading your requests…' })).toBeVisible();
+    await page.getByRole('button', { name: 'Personal details', exact: true }).click();
+    await page.getByRole('button', { name: 'Edit profile', exact: true }).click();
     await expect(page.getByLabel('Display name')).toBeEditable();
     releaseHistory();
-    await expect(page.getByText('No requests yet.')).toBeVisible();
+    await page.getByRole('button', { name: 'My requests', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Your next favourite starts here.' })).toBeVisible();
     await expect(page.locator('.gb-vinyl-orbit')).toHaveCount(0);
   } finally { releaseProduct(); releaseCart(); releaseHistory(); }
 });
@@ -576,7 +690,8 @@ test('the same tote design shows the price and availability for the selected qua
   await expect(page.getByText('₹350–₹400 indicative', { exact: true })).toBeVisible();
   await page.getByRole('combobox', { name: 'Quality' }).selectOption('Premium');
   await expect(page.getByText('₹450–₹500 indicative', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Add to request' }).click();
+  await page.getByRole('button', { name: 'Add to cart' }).click();
+  await page.getByRole('link', { name: 'View cart' }).click();
   await expect(page.getByText('Black · Premium', { exact: true })).toBeVisible();
 });
 
@@ -587,13 +702,15 @@ test('editing a signed-in selection merges matching selections in the saved cart
     await page.goto('/product/browser-riff');
     await page.getByRole('radio', { name: 'M', exact: true }).check();
     await page.getByRole('radio', { name: colour, exact: true }).check();
-    await page.getByRole('button', { name: 'Add to request' }).click();
-    await expect(page.getByRole('heading', { name: 'Review request' })).toBeVisible();
+    await page.getByRole('button', { name: 'Add to cart' }).click();
+    await expect(page.getByText('Added to cart', { exact: true })).toBeVisible();
+    await expect(page).toHaveURL('/product/browser-riff');
   }
+  await page.getByRole('link', { name: 'View cart' }).click();
   await page.getByRole('article').filter({ hasText: 'M · Black · 180 GSM' }).getByRole('link', { name: /Edit selection/ }).click();
   await page.getByRole('radio', { name: 'White', exact: true }).check();
   await page.getByRole('button', { name: 'Save changes' }).click();
-  await expect(page.getByRole('heading', { name: 'Review request' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your cart' })).toBeVisible();
   await page.reload();
   await expect(page.locator('.gb-cart-item')).toHaveCount(1);
   await expect(page.getByText('M · White · 180 GSM', { exact: true })).toBeVisible();
@@ -612,7 +729,9 @@ test('standalone customization falls back to eligible published designs and save
   await page.getByRole('radio', { name: 'M', exact: true }).check();
   await page.getByRole('radio', { name: 'Black', exact: true }).check();
   await page.getByLabel('Describe your idea or requested changes').fill('Add a small gold detail.');
-  await page.getByRole('button', { name: 'Continue to request' }).click();
+  await page.getByRole('button', { name: 'Add to cart' }).click();
+  await expect(page).toHaveURL('/customise');
+  await page.getByRole('link', { name: 'View cart' }).click();
   await expect(page.getByText('Add a small gold detail.')).toBeVisible();
 });
 
@@ -669,16 +788,18 @@ test('poster designs appear once and selecting a size on the product page update
   await expect(page.getByText('₹50–₹60 indicative', { exact: true })).toBeVisible();
   await large.check();
   await expect(page.getByText('₹75 item price', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Add to request' }).click();
-  await expect(page.getByRole('heading', { name: 'Review request' })).toBeVisible();
-  await expect(page.getByText(/Estimated item subtotal.*₹75/)).toBeVisible();
+  await page.getByRole('button', { name: 'Add to cart' }).click();
+  await page.getByRole('link', { name: 'View cart' }).click();
+  await expect(page.getByRole('region', { name: 'Price estimate' }).getByText('₹75', { exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Continue to request' }).click();
   await expect(page.getByLabel('Delivery city for Kolkata-only posters')).toBeVisible();
-  await page.getByRole('button', { name: 'Edit items', exact: true }).click();
+  await page.getByRole('link', { name: 'Edit cart' }).click();
   await page.getByRole('link', { name: /Edit selection for Radiohead Collage/ }).click();
   await expect(large).toBeChecked();
   await a4.check();
   await page.getByRole('button', { name: 'Save changes' }).click();
-  await expect(page.getByText(/Estimated item subtotal.*₹50–₹60/)).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Price estimate' }).getByText('₹50–₹60', { exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Continue to request' }).click();
   await expect(page.getByLabel('Delivery city for Kolkata-only posters')).toHaveCount(0);
 
   await page.setViewportSize({ width: 1440, height: 960 });
@@ -706,10 +827,10 @@ test('poster designs appear once and selecting a size on the product page update
   await poster.click();
   await page.getByRole('radio', { name: '13 × 19 in Kolkata delivery only Out of stock' }).check();
   await expect(page.getByText('We’re working to restock this size. A4 is available now.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Add to request' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Add to cart' })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   await a4.check();
-  await expect(page.getByRole('button', { name: 'Add to request' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Add to cart' })).toBeEnabled();
   expect((await setUnavailable(smallFormat)).ok()).toBe(true);
   await page.goto('/posters');
   await expect(poster).toHaveCount(1);
@@ -723,7 +844,9 @@ test('badge FAQ is explicit and a Kolkata poster request needs a local address r
   await expect(page.getByText('No. Badges cannot be customised. Choose from our released badge designs.')).toBeVisible();
   await page.goto('/product/browser-poster');
   await expect(page.getByText('Kolkata delivery only', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Add to request' }).click();
+  await page.getByRole('button', { name: 'Add to cart' }).click();
+  await page.getByRole('link', { name: 'View cart' }).click();
+  await page.getByRole('link', { name: 'Continue to request' }).click();
   await page.getByLabel('Your name', { exact: true }).fill('Synthetic poster customer');
   await page.getByLabel('Phone with country code').fill('+919876543210');
   await page.getByLabel('Delivery city for Kolkata-only posters').fill('Mumbai');

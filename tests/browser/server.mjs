@@ -42,6 +42,14 @@ host.post('/__test/retry-ready', async (req, res) => {
   outcome = { status: 'accepted', code: 'accepted', messageId: 'synthetic-provider-id' };
   await Order.updateMany({}, { $set: { 'notification.nextAttemptAt': new Date(0) } }); res.json({ ok: true });
 });
+host.post('/__test/account-history', async (req, res) => {
+  const result = await Order.collection.insertOne({ userId: 'test-customer', orderNumber: 'HISTORICAL-ACCOUNT-001',
+    createdAt: new Date('2020-01-01T00:00:00Z'), orderStatus: 'delivered',
+    items: [{ name: 'Historical tote with a deliberately long product name for wrapping', quantity: 1, price: 350, image: '/missing-test-image.jpg' },
+      { name: 'Historical custom poster', quantity: 2, price: 50, mode: 'custom', customization: 'Keep this disposable customization note intact.', options: { size: 'A4' } }],
+    statusHistory: [{ status: 'delivered', timestamp: new Date('2020-01-02T00:00:00Z') }] });
+  res.json({ id: result.insertedId });
+});
 host.post('/__test/showcase', async (req, res) => {
   const common = { approval: 'approved', designKey: 'browser-synthetic-riff', designName: 'Synthetic Riff', designKind: 'original', description: 'Synthetic design for testing',
     image: '/images/logo.jpg', imageAlt: 'Groovy Bugz logo, synthetic test image', priceType: 'range', price: 850, priceMax: 900,

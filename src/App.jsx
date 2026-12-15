@@ -34,8 +34,9 @@ export function AccountRoute({ children, admin = false }) {
 }
 function Content() {
   const { cart } = useCart();
-  const { pathname } = useLocation();
-  useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
+  const { pathname, state } = useLocation();
+  const openingRequestDetails = pathname === '/cart/review' && state?.focusRequest === true;
+  useEffect(() => { if (!openingRequestDetails) window.scrollTo(0, 0); }, [pathname, openingRequestDetails]);
   const account = useAccount();
   const authPage = pathname.startsWith('/sign-in') || pathname.startsWith('/sign-up');
   const adminPage = pathname.startsWith('/admin');
@@ -61,6 +62,7 @@ function Content() {
       <Route path="/our-story" element={<Story />} /><Route path="/faqs" element={<FAQs />} /><Route path="/contact" element={<Contact />} />
       <Route path="/sign-in/*" element={<SignIn />} /><Route path="/sign-up/*" element={<SignUp />} />
       <Route path="/cart" element={<CartPage />} />
+      <Route path="/cart/review" element={<CartPage review />} />
       <Route path="/profile" element={<AccountRoute><UserProfile /></AccountRoute>} />
       <Route path="/order-confirmation/:orderId" element={<OrderConfirmationPage />} />
       <Route path="/admin" element={<Navigate to="/admin/orders" replace />} />

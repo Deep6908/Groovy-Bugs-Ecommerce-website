@@ -59,16 +59,16 @@ export default function Story() {
             <h2 id="story-team">The people behind the table.</h2>
             <p>We’re the ones folding the tees, writing the little price signs, and talking through your ideas across the table.</p>
             <p>Pick a design we’ve made, or tell us what you’d put on a tee, tote or poster. Either way, we’d love to know what caught your eye.</p>
-            <div className="gb-story-actions">
-              <Link className="gb-button" to="/shop">Explore our designs <ArrowUpRight size={18} aria-hidden="true" /></Link>
-              <Link className="gb-text-link" to="/customise">Bring us an idea</Link>
-            </div>
           </div>
           <div className="gb-story-team-photos">
             <StoryPhoto name="team-at-stall" width={960} height={1280}
               alt="Three Groovy Bugz team members posing behind their stall and handwritten merchandise signs" caption="Behind the stall" />
             <StoryPhoto name="team-snapshot" width={960} height={1280}
               alt="Groovy Bugz team members taking a group mirror selfie" caption="A team snapshot" />
+          </div>
+          <div className="gb-story-actions">
+            <Link className="gb-button" to="/shop">Explore our designs <ArrowUpRight size={18} aria-hidden="true" /></Link>
+            <Link className="gb-text-link" to="/customise">Bring us an idea</Link>
           </div>
         </div>
       </section>

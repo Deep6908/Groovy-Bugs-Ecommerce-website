@@ -35,7 +35,7 @@
   height: auto;
   aspect-ratio: 6 / 5;
   object-fit: cover;
-  object-position: center 10%;
+  object-position: center 28%;
   background: #c7afa0;
 }
 .gb-contact-postcard figcaption { display: flex; align-items: start; gap: .6rem; padding: .7rem .18rem .3rem; font-size: .85rem; line-height: 1.45; }

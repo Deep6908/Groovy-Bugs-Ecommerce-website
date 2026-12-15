@@ -80,34 +80,45 @@
 .gb-story-team {
   color: #201921;
   background: #e9dfce;
-  border-top: .4rem solid var(--gb-action);
 }
 .gb-story-team-inner {
   display: grid;
-  grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr);
-  align-items: center;
-  gap: clamp(1.5rem, 5vw, 4.5rem);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.75rem;
 }
 .gb-story-team-copy > p { margin-top: .85rem; }
-.gb-story-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem 1.15rem; margin-top: 1.25rem; }
-.gb-story-actions .gb-text-link { display: inline-flex; align-items: center; min-height: 44px; }
+.gb-story-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem 1.15rem; }
 .gb-story-actions :is(a, button):focus-visible { outline-color: #692b82; }
 .gb-story-team-photos {
   display: grid;
+  width: min(100%, 42rem);
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
-  gap: clamp(.6rem, 2vw, 1.5rem);
+  gap: clamp(.85rem, 2vw, 1.5rem);
 }
 .gb-story-team-photos .gb-story-photo {
-  padding: .5rem .5rem .75rem;
+  padding: clamp(.32rem, 1vw, .5rem) clamp(.32rem, 1vw, .5rem) .75rem;
   background: #fbf3e7;
   border: 1px solid #c7b9a9;
   box-shadow: .2rem .3rem .8rem #35212524;
 }
 .gb-story-team-photos img { aspect-ratio: 4 / 5; object-fit: cover; }
 .gb-story-photo--team-at-stall { rotate: -2deg; }
-.gb-story-photo--team-snapshot { margin-top: 1.65rem; rotate: 2deg; }
+.gb-story-photo--team-snapshot { margin-top: clamp(.85rem, 1.7vw, 1.65rem); rotate: 2deg; }
 .gb-story-photo--team-snapshot img { object-position: center 73%; }
+
+@media (min-width: 60rem) {
+  .gb-story-team-inner {
+    grid-template-columns: minmax(0, .96fr) minmax(0, 1.04fr);
+    grid-template-rows: 1fr auto auto 1fr;
+    grid-template-areas: '. photos' 'copy photos' 'actions photos' '. photos';
+    gap: 0 clamp(2rem, 4vw, 3.5rem);
+    padding-block: clamp(2.75rem, 4vw, 4.2rem);
+  }
+  .gb-story-team-copy { grid-area: copy; }
+  .gb-story-team-photos { grid-area: photos; }
+  .gb-story-actions { grid-area: actions; margin-top: 1.25rem; }
+}
 
 @media (prefers-reduced-motion: no-preference) {
   .gb-story-photo--outdoor-stall { animation: gb-story-print-in 370ms var(--gb-reveal-ease) both; }
@@ -117,7 +128,7 @@
 }
 
 @media (max-width: 760px) {
-  .gb-story-hero-inner, .gb-story-team-inner { grid-template-columns: minmax(0, 1fr); }
+  .gb-story-hero-inner { grid-template-columns: minmax(0, 1fr); }
   .gb-store .gb-story-opening h1 { font-size: clamp(2.55rem, 9.5vw, 4.8rem); }
   .gb-story-contact-sheet { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .gb-story-photo--campus-table { grid-column: 1 / -1; }

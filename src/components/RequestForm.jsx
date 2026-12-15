@@ -1,10 +1,10 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAccount } from '../context/AccountContext';
 import { useCart, cartPayload } from '../context/CartContext';
 import { orderAPI, errorMessage, getGuestSession } from '../services/api';
 import LoadingStatus from './GrooveBug';
-export default function RequestForm({ onSaved = () => {}, draftWhileLoading = false }) {
+export default function RequestForm({ visible, draftWhileLoading = false, headingRef }) {
   const account = useAccount(); const cart = useCart(); const navigate = useNavigate();
   const storageKey = `request-draft:${account.identity}`;
   const intentKey = `request-intent:${account.identity}`;
@@ -38,7 +38,7 @@ export default function RequestForm({ onSaved = () => {}, draftWhileLoading = fa
       try { await cart.acceptSubmission(intent.items); } catch { /* cart remains recoverable */ }
       if (!active.current) return;
       sessionStorage.removeItem(intentKey); sessionStorage.removeItem(storageKey);
-      setPending(null); onSaved(); navigate(`/order-confirmation/${result.request._id}`);
+      setPending(null); navigate(`/order-confirmation/${result.request._id}`);
     } catch (failure) {
       if (!active.current) return;
       const status = failure.response?.status;
@@ -51,9 +51,14 @@ export default function RequestForm({ onSaved = () => {}, draftWhileLoading = fa
     const next = { ...form, [event.target.name]: event.target.value }; setForm(next); sessionStorage.setItem(storageKey, JSON.stringify(next));
   };
   const textField = (name, label, required, autocomplete) => <label key={name}>{label}<input name={name} autoComplete={autocomplete} value={form[name]} onChange={change} required={required} maxLength={name === 'address' ? 300 : 100} /></label>;
+  if (!visible) {
+    return pending && !cart.cart.length && !cart.loading && account.status === 'ready'
+      ? <Link className="gb-text-link" to="/cart/review" state={{ focusCart: true }}>Recover pending request</Link>
+      : null;
+  }
   if (!cart.cart.length && !pending && !draftWhileLoading) return null;
   return <form onSubmit={submit} className="gb-request-form">
-    <h2>Contact and delivery</h2><p className="gb-muted">Send your request now. We’ll confirm your details and send payment instructions separately.</p>
+    <h2 ref={headingRef} tabIndex={-1}>Contact and delivery</h2><p className="gb-muted">Send your request now. We’ll confirm your details and send payment instructions separately.</p>
     {pending && !busy && <p role="status">Retry checks the same request without creating another. Your original selections and details will be used.</p>}
     <fieldset disabled={busy || !!pending}>
       {textField('name', 'Your name', true, 'name')}
@@ -71,7 +76,7 @@ export default function RequestForm({ onSaved = () => {}, draftWhileLoading = fa
         <label>Additional notes<textarea name="notes" rows={3} maxLength={1000} value={form.notes} onChange={change} /></label>
       </div></details>
     </fieldset>
-    {error && <p role="alert" className="gb-error">{error}</p>}
+    {error && <div role="alert" className="gb-error">{error} {!pending && <Link className="gb-text-link" to="/cart" state={{ focusCart: true }}>Edit cart</Link>}</div>}
     {busy && <LoadingStatus>Saving your request…</LoadingStatus>}
     <button className="gb-button" disabled={busy || account.status !== 'ready' || cart.loading || (!cart.cart.length && !pending)}>{pending && !busy ? 'Retry request' : 'Submit order request'}</button>
   </form>;
