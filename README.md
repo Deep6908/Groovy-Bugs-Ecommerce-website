@@ -1,110 +1,43 @@
-# Groovy Bugs order requests
+# Groovy Bugz
 
-The storefront saves order requests for staff review. Pricing, shipping and prepayment are arranged directly with the customer. The setup and rollout instructions for the current API are in the [order request and dashboard implementation report](docs/implementation/2026-11-21-order-request-and-admin.md). The original project overview below is historical.
+[Groovy Bugz](https://groovy-bugs.vercel.app/) is the official storefront for our startup. We make music-inspired apparel, totes, posters, badges and accessories to order. Customers can browse our original designs or request customization for eligible products.
 
-Groovy Bugs is an open-source, full-stack e-commerce web application for selling custom accessories like posters, tees, tote bags, and more. 
+Development and contributions are limited to the Groovy Bugz team and collaborators we authorize. See the [team development guide](CONTRIBUTING.md) for our workflow.
 
-Built with the MERN stack (React, Node.js, Express, MongoDB) enhanced by Vite, TailwindCSS, and Clerk for authentication.
+## How the storefront works
 
-## 🚀 Features
+- Customers browse the catalog, choose options and submit an order request from the cart. Staff confirm the design, final price, shipping and prepayment directly with the customer.
+- Signed-in customers can review saved requests and their history in **My requests** and start a WhatsApp enquiry with the relevant request reference.
+- Staff review requests and update their status from the protected admin dashboard. Resend and WhatsApp alerts can be configured separately from the request-saving flow.
 
-- **Full Catalog & Cart:** Browsing products by category, detailed product pages, responsive shopping cart
-- **Authentication:** Secure user authentication via Clerk
-- **Admin Roles:** Role-based access control protecting products, orders, and user management routes
-- **Checkout:** Order creation with dynamic pricing (e.g., Tees vs Oversized Tees)
-- **Security:** Modern robust backend with JWT auth and Mongoose schemas
+## Stack
 
-## 📚 Tech Stack
+React 18, Vite, React Router and Tailwind CSS power the storefront. The API uses Node.js, Express and MongoDB with Mongoose. Clerk handles sign-in, and Vercel hosts the storefront and API.
 
-### Frontend
-- React 18
-- Vite
-- TailwindCSS
-- React Router DOM
-- Clerk Authentication
-- Axios
+## Local development
 
-### Backend
-- Node.js
-- Express.js
-- MongoDB / Mongoose
-- JSON Web Tokens (JWT)
+Use Node.js 22.12 or later in the Node 22 series, npm 10, a local or team-approved test MongoDB database, and the team's development Clerk instance.
 
-## 🛠️ Local Development Setup
+1. Run `npm ci` from the repository root. The root workspace installs the frontend and backend dependencies.
+2. Copy [`.env.example`](.env.example) to `.env` and set `VITE_CLERK_PUBLISHABLE_KEY` to the development publishable key. Leave `VITE_API_BASE_URL` empty to use the local Vite API proxy.
+3. Copy [`backend/.env.example`](backend/.env.example) to `backend/.env`. Set `MONGODB_URI`, the matching `CLERK_SECRET_KEY`, `FRONTEND_URL=http://localhost:5173` and a random `REQUEST_TOKEN_SECRET` of at least 32 characters. Keep server credentials out of browser configuration and Git.
+4. In two terminals at the repository root, run `npm run dev --workspace backend` and `npm run dev`. The API runs on port 4000 and the storefront on port 5173 by default.
 
-### Prerequisites
-- Node.js (v18+)
-- MongoDB running locally or a MongoDB Atlas URI
-- A free [Clerk account](https://clerk.com/) for authentication
+See the [order request and dashboard implementation guide](docs/implementation/2026-11-21-order-request-and-admin.md) for test database indexes, catalog setup and rollout details.
 
-### 1. Clone & Install Dependencies
+## Checks and deployment
 
-```bash
-# Install frontend dependencies
-npm install
-
-# Install backend dependencies
-cd backend
-npm install
+```sh
+npm run lint
+npm test
+npm run test:browser
+npm run build
 ```
 
-### 2. Configure Environment Variables
+Review changes on a Vercel Preview before merging to `main` for Production. Keep Preview and Production environment variables scoped separately. After deployment, check the catalog and `/api/ready`, then verify sign-in and the request flow in the intended environment.
 
-Create `.env` files in both the root and `backend` directories using the provided examples.
+## Staff communication
 
-**Frontend (`/.env`)**
-```env
-# Create .env based on .env.example
-VITE_CLERK_PUBLISHABLE_KEY=your_clerk_publishable_key
-VITE_API_BASE_URL=http://localhost:4000
-```
+**Email.** Set `RESEND_API_KEY`, `OWNER_EMAIL_FROM`, `OWNER_EMAIL_TO` and `STAFF_ORIGIN` to enable staff email alerts. Set `STAFF_ORIGIN` to the HTTPS storefront origin without a path or trailing slash. The Contact form also uses `RESEND_API_KEY` and `OWNER_EMAIL_FROM`. For production, use a verified sender domain. [Resend domain setup](https://resend.com/docs/dashboard/domains/introduction)
 
-**Backend (`/backend/.env`)**
-```env
-# Create backend/.env based on backend/.env.example
-PORT=4000
-MONGODB_URI=mongodb://localhost:27017/groovy-bugs
-FRONTEND_URL=http://localhost:5173
-JWT_SECRET=your_secure_random_string
-```
-
-### 3. Start Development Servers
-
-You will need two terminal windows to run both servers.
-
-**Terminal 1 (Backend)**
-```bash
-cd backend
-npm run dev
-# The backend will start on http://localhost:4000
-```
-
-**Terminal 2 (Frontend)**
-```bash
-npm run dev
-# The frontend will start on http://localhost:5173
-```
-
-### Email alerts for staff
-
-Newly saved requests can trigger a staff email through Resend. The email contains the request reference and a link to the protected admin dashboard. For a local inbox test, create a sending API key, use `onboarding@resend.dev` as the sender, and use the email address on your Resend account as the recipient. For ongoing use, verify a domain you own and choose a sender address on that domain. [Resend test sender](https://resend.com/changelog/v0-integration) · [Resend domain setup](https://resend.com/docs/dashboard/domains/introduction)
-
-Set `RESEND_API_KEY`, `OWNER_EMAIL_FROM`, `OWNER_EMAIL_TO`, and `STAFF_ORIGIN` in [the backend environment](backend/.env.example). `STAFF_ORIGIN` is the HTTPS address of the storefront for those requests, with no path or trailing slash. Restart the backend to load the values.
-
-The Contact form shares `RESEND_API_KEY` and `OWNER_EMAIL_FROM`. It sends questions, feedback and reviews to `groovy.bugz1@gmail.com`, with the customer’s email as Reply-To. Resend’s test sender works only for the mailbox associated with the Resend account. Use a verified sender domain for production.
-
-Submit a synthetic request and check both the inbox and **Admin requests**. **Accepted by provider** means Resend accepted the email. Inbox delivery is verified separately. The app makes one email attempt per newly saved request. Earlier requests and repeat submissions of the same request trigger zero sends. Requests remain available in the dashboard if an email fails or its outcome is uncertain.
-
-### Automatic WhatsApp alerts for staff
-
-In WhatsApp Manager, create a text template named `groovybugz_new_request` in English (US). Use one positional body variable for the request reference. Example body wording is “New Groovy Bugz order request {{1}} is ready for review in Admin requests.” If you add a button, use a fixed URL to your protected `/admin/orders` page. Wait for Meta to approve the template. [Meta Cloud API setup](https://developers.facebook.com/documentation/business-messaging/whatsapp/overview)
-
-In `backend/.env` locally or server environment variables on Vercel, set `WHATSAPP_TRANSPORT=meta` and the five `WHATSAPP_*` provider values in [backend/.env.example](backend/.env.example). Use the sending number’s Phone Number ID, the Graph API version shown in the Meta setup, and an access token with WhatsApp messaging permission. Set `OWNER_WHATSAPP_NUMBER` to the staff recipient with country code. If using Meta’s test number, add that staff number as a test recipient. Restart the backend or redeploy the configured environment.
-
-Submit one synthetic request in development and verify that it appears in Admin requests and that the staff phone receives the alert. Meta acceptance appears as **Accepted by provider**. Saved requests remain in the dashboard if sending fails. Staff can send individual alerts for earlier unconfigured requests from their details.
-
-## 🤝 Contributing
-We welcome contributions! Please review our [CONTRIBUTING.md](./CONTRIBUTING.md) guide before submitting pull requests.
-
-## 📝 License
-MIT License
+**WhatsApp.** Set `OWNER_WHATSAPP_NUMBER` in international format to enable the manual share and enquiry links. For optional automatic staff alerts, configure the `WHATSAPP_*` values in [`backend/.env.example`](backend/.env.example), set `WHATSAPP_TRANSPORT=meta`, and use an approved template with one request-reference variable. [Meta WhatsApp Cloud API](https://developers.facebook.com/documentation/business-messaging/whatsapp/overview)
