@@ -1,11 +1,14 @@
 import React, { useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Link, Navigate, useLocation } from 'react-router-dom';
 import { ToastContainer } from 'react-toastify';
+import { Check, CircleAlert, Info, TriangleAlert } from 'lucide-react';
 import 'react-toastify/dist/ReactToastify.css';
 import Navbar from './components/Navbar';
 import CartPage from './components/CartPage';
 import ProductDetails, { Customize } from './components/ProductDetails';
-import { Home, Shop, Story, FAQs, Contact, StoreFooter } from './components/Storefront';
+import { Home, Shop, FAQs, StoreFooter } from './components/Storefront';
+import Contact from './components/Contact';
+import Story from './components/Story';
 import SignIn from './components/SignIn';
 import SignUp from './components/SignUp';
 import UserProfile, { AccountLoading } from './components/UserProfile';
@@ -15,23 +18,34 @@ import { AccountProvider, useAccount } from './context/AccountContext';
 import { CartProvider, useCart } from './context/CartContext';
 import './storefront.css';
 
+const toastIcons = { success: Check, error: CircleAlert, warning: TriangleAlert, info: Info };
+
 export function AccountRoute({ children, admin = false }) {
   const account = useAccount();
+  const { pathname, search } = useLocation();
   if (account.status === 'loading') return admin ? <StaffLoading /> : <AccountLoading />;
   if (account.status === 'error') return <div role="alert" className="text-white p-12">{account.error} <button onClick={account.retry}>Retry account synchronization</button></div>;
-  if (!account.user) return <Navigate to="/sign-in" replace />;
+  if (!account.user) {
+    const signInSearch = admin ? '?' + new URLSearchParams({ returnTo: pathname + search }) : '';
+    return <Navigate to={{ pathname: '/sign-in', search: signInSearch }} replace />;
+  }
   if (admin && account.user.role !== 'admin') return <p role="alert" className="text-white p-12">Admin access required.</p>;
   return <React.Fragment key={account.identity}>{children}</React.Fragment>;
 }
 function Content() {
   const { cart } = useCart();
-  const { pathname } = useLocation();
-  useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
+  const { pathname, state } = useLocation();
+  const openingRequestDetails = pathname === '/cart/review' && state?.focusRequest === true;
+  useEffect(() => { if (!openingRequestDetails) window.scrollTo(0, 0); }, [pathname, openingRequestDetails]);
   const account = useAccount();
   const authPage = pathname.startsWith('/sign-in') || pathname.startsWith('/sign-up');
   const adminPage = pathname.startsWith('/admin');
   return <div className="gb-store">
-    <ToastContainer position="top-right" theme="dark" />
+    <ToastContainer position="top-right" theme="dark" className="gb-toasts" limit={3} hideProgressBar
+      role="status" aria-label="Groovy Bugz notifications" icon={({ type }) => {
+        const Icon = toastIcons[type] || Info;
+        return <Icon size={18} aria-hidden="true" />;
+      }} />
     {!authPage && !adminPage && <Navbar key={pathname} cartCount={cart.reduce((n, i) => n + i.quantity, 0)} />}
     {adminPage && <nav className="gb-staff-nav" aria-label="Staff navigation">
       <div className="gb-wrap">
@@ -48,6 +62,7 @@ function Content() {
       <Route path="/our-story" element={<Story />} /><Route path="/faqs" element={<FAQs />} /><Route path="/contact" element={<Contact />} />
       <Route path="/sign-in/*" element={<SignIn />} /><Route path="/sign-up/*" element={<SignUp />} />
       <Route path="/cart" element={<CartPage />} />
+      <Route path="/cart/review" element={<CartPage review />} />
       <Route path="/profile" element={<AccountRoute><UserProfile /></AccountRoute>} />
       <Route path="/order-confirmation/:orderId" element={<OrderConfirmationPage />} />
       <Route path="/admin" element={<Navigate to="/admin/orders" replace />} />

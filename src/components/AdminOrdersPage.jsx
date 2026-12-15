@@ -1,21 +1,17 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, RefreshCw } from 'lucide-react';
 import { useAccount } from '../context/AccountContext';
 import { orderAPI, productAPI, referenceAPI, errorMessage } from '../services/api';
-import { catalogTitle, itemPrice, optionLabel, totalsLabel } from '../services/catalogDisplay';
+import { catalogTitle, itemPrice, totalsLabel } from '../services/catalogDisplay';
 import { notificationLabel } from './OrderConfirmationPage';
 import { toast } from 'react-toastify';
 import { VinylLoading } from './GrooveBug';
 import { RecordSkeletons } from './LoadingSkeletons';
-const transitions = { submitted: ['contacted', 'declined', 'cancelled'], contacted: ['confirmed', 'declined', 'cancelled'], confirmed: ['cancelled'], declined: [], cancelled: [] };
+import AdminRequestDetails, { StaffDate, RequestStatus, requestLabels, notificationLabels, emailLabels } from './AdminRequestDetails';
 const panel = 'gb-staff-panel';
 const button = 'gb-button gb-outline';
-const requestLabels = { submitted: 'Submitted', contacted: 'Contacted', confirmed: 'Confirmed', declined: 'Declined', cancelled: 'Cancelled' };
-const notificationLabels = { unconfigured: 'Automatic sending off', pending: 'Pending', processing: 'Checking outcome', failed: 'Failed', unknown: 'Outcome uncertain', accepted: 'Accepted by provider', delivered: 'Delivered' };
-const contactLabels = { whatsapp: 'WhatsApp', phone: 'Phone', email: 'Email' };
-const dateTime = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
-const formatDate = value => value && Number.isFinite(new Date(value).getTime()) ? dateTime.format(new Date(value)) : 'Date unavailable';
+const defaultFilters = { search: '', status: '', notification: '', emailAlert: '', page: 1 };
 
 export function StaffLoading() {
   return <main id="main-content" tabIndex={-1} className="gb-wrap gb-section gb-staff">
@@ -28,28 +24,36 @@ export function StaffLoading() {
 export default function AdminOrdersPage() {
   const account = useAccount(); const [query] = useSearchParams();
   const [tab, setTab] = useState('orders'); const [searchDraft, setSearchDraft] = useState('');
-  const [filters, setFilters] = useState({ search: '', status: '', notification: '', page: 1 });
+  const [filters, setFilters] = useState(defaultFilters);
   const [productPage, setProductPage] = useState(1);
-  const [data, setData] = useState(null); const [products, setProducts] = useState(null);
+  const [result, setResult] = useState(null);
   const [selected, setSelected] = useState(null); const [manual, setManual] = useState(null);
   const [detailState, setDetailState] = useState(null);
+  const [detailFeedback, setDetailFeedback] = useState(null);
   const [error, setError] = useState(''); const [loading, setLoading] = useState(true); const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0); const actionLock = useRef(false); const mounted = useRef(false); const detailRequest = useRef(null);
   const detailDialog = useRef(null);
   const detailHeading = useRef(null);
+  const isOrders = tab === 'orders';
+  const viewKey = JSON.stringify([tab, isOrders ? filters : productPage]);
+  const currentResult = result?.key === viewKey ? result.value : null;
+  const data = isOrders ? currentResult : null;
+  const products = isOrders ? null : currentResult;
+  const supportsEmailAlertFilter = result?.value.supportsEmailAlertFilter === true;
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  useEffect(() => () => toast.dismiss('staff-availability'), []);
   useEffect(() => {
-    const controller = new AbortController(); setData(null); setProducts(null); setError(''); setLoading(true);
+    const controller = new AbortController(); setError(''); setLoading(true);
     if (account.user?.role !== 'admin') return () => controller.abort();
     const request = tab === 'orders' ? orderAPI.getAll({ ...filters, limit: 20 }, controller.signal) : productAPI.getAllAdmin({ page: productPage, limit: 20 }, controller.signal);
-    request.then(value => { if (!controller.signal.aborted) (tab === 'orders' ? setData : setProducts)(value); })
+    request.then(value => { if (!controller.signal.aborted) setResult({ key: viewKey, value }); })
       .catch(failure => { if (!controller.signal.aborted) setError(errorMessage(failure)); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [account.identity, account.user?.role, tab, filters, productPage, refresh]);
+  }, [account.identity, account.user?.role, tab, filters, productPage, refresh, viewKey]);
   const detail = useCallback(async (id, fromList = false) => {
     detailRequest.current?.abort();
-    setSelected(null); setManual(null); setDetailState(id ? { id, loading: true, fromList } : null);
+    setSelected(null); setManual(null); setDetailFeedback(null); setDetailState(id ? { id, loading: true, fromList } : null);
     if (!id) return;
     const controller = new AbortController(); detailRequest.current = controller;
     try {
@@ -80,19 +84,37 @@ export default function AdminOrdersPage() {
     setDetailState(current => current?.id === selected?._id ? null : current);
     (document.getElementById('staff-request-' + selected?._id) || document.getElementById('staff-search'))?.focus({ preventScroll: true });
   };
-  const action = async (task, resultMessage = () => 'Saved') => {
-    if (actionLock.current) return; actionLock.current = true; setBusy(true); setError('');
+  const showFeedback = (feedback, orderId) => {
+    if (orderId) {
+      setDetailFeedback(feedback ? { ...feedback, orderId } : null);
+      return;
+    }
+    const content = <div className="gb-toast-copy"><strong>{feedback.title}</strong>{feedback.message && <p>{feedback.message}</p>}</div>;
+    const options = { type: feedback.tone, role: feedback.tone === 'error' ? 'alert' : 'status', autoClose: 5500 };
+    if (toast.isActive('staff-availability')) toast.update('staff-availability', { ...options, render: content });
+    else toast(content, { ...options, toastId: 'staff-availability' });
+  };
+  const action = async (task, describe, failureTitle, orderId) => {
+    if (actionLock.current) return false;
+    actionLock.current = true; setBusy(true);
+    if (orderId) showFeedback(null, orderId);
     try {
-      const result = await task();
-      if (!mounted.current) return;
-      if (!result?.order?._id && (!result?.productId || typeof result.inStock !== 'boolean')) throw new Error('Admin operation was not acknowledged');
-      if (result.order) { setSelected(old => old?._id === result.order._id ? result.order : old); }
-      toast.info(resultMessage(result)); setRefresh(n => n + 1);
-    } catch (failure) { if (mounted.current) { setError(errorMessage(failure)); toast.error(errorMessage(failure)); } }
+      const value = await task();
+      if (!mounted.current) return false;
+      const feedback = describe(value);
+      if (value.order) setSelected(old => old?._id === value.order._id ? value.order : old);
+      if (value.productId) setResult(old => old?.value.products ? { ...old, value: { ...old.value, products: old.value.products.map(product => product._id === value.productId ? { ...product, inStock: value.inStock } : product) } } : old);
+      showFeedback(feedback, orderId);
+      setRefresh(n => n + 1);
+      return true;
+    } catch (failure) {
+      if (mounted.current) showFeedback({ tone: 'error', title: failureTitle, message: errorMessage(failure) }, orderId);
+      return false;
+    }
     finally { actionLock.current = false; if (mounted.current) setBusy(false); }
   };
   const download = async (orderId, id) => {
-    setError('');
+    showFeedback(null, orderId);
     try {
       const data = await referenceAPI.get(orderId, id);
       if (!mounted.current) return;
@@ -100,7 +122,7 @@ export default function AdminOrdersPage() {
       const link = document.createElement('a'); link.href = href; link.download = 'design-reference.jpg'; link.click();
       setTimeout(() => URL.revokeObjectURL(href), 1000);
     } catch (failure) {
-      if (mounted.current) setError(failure.response?.status === 404 ? 'Reference image is unavailable or expired.' : errorMessage(failure));
+      if (mounted.current) showFeedback({ tone: 'error', title: 'Reference download failed', message: failure.response?.status === 404 ? 'The reference is unavailable or expired.' : errorMessage(failure) }, orderId);
     }
   };
   const filter = (key, value) => setFilters(old => ({ ...old, [key]: value, page: 1 }));
@@ -108,12 +130,11 @@ export default function AdminOrdersPage() {
   const pagination = (tab === 'orders' ? data : products)?.pagination;
   const page = tab === 'orders' ? filters.page : productPage;
   const setPage = value => tab === 'orders' ? setFilters(old => ({ ...old, page: value })) : setProductPage(value);
-  const isOrders = tab === 'orders';
   const resultCount = isOrders ? pagination?.totalOrders : pagination?.totalProducts;
-  const filtered = Boolean(filters.search || filters.status || filters.notification);
+  const filtered = Boolean(filters.search || filters.status || filters.notification || filters.emailAlert);
   const clearFilters = () => {
     setSearchDraft('');
-    setFilters({ search: '', status: '', notification: '', page: 1 });
+    setFilters(defaultFilters);
   };
   const reload = () => {
     setRefresh(n => n + 1);
@@ -125,14 +146,17 @@ export default function AdminOrdersPage() {
         <h1>{isOrders ? 'Order requests' : 'Product availability'}</h1>
         <p>{isOrders ? 'Review incoming requests and follow up with customers to confirm pricing, shipping and prepayment.' : 'Control which products and sizes can accept new requests.'}</p>
       </div>
-      <button className={button} onClick={reload} disabled={loading || busy}>Refresh</button>
+      <button className={button} onClick={reload} disabled={loading || busy}><RefreshCw size={16} aria-hidden="true" />{loading && currentResult ? 'Refreshing…' : 'Refresh'}</button>
     </header>
     <div className="gb-staff-tabs" role="group" aria-label="Dashboard view">
       <button className={button} aria-pressed={isOrders} onClick={() => setTab('orders')}>Requests</button>
       <button className={button} aria-pressed={!isOrders} onClick={() => { setTab('inventory'); detail(null); }}>Product availability</button>
     </div>
-    {isOrders && data?.automaticWhatsApp === false && <p className="gb-staff-notice"><strong>{data.whatsAppSetupRequired ? 'WhatsApp alerts need server configuration.' : 'Automatic WhatsApp alerts are off.'}</strong> New requests still appear here.</p>}
-    {isOrders && <form className="gb-staff-filters" onSubmit={e => { e.preventDefault(); filter('search', searchDraft.trim()); }}>
+    {isOrders && data && <p className="gb-staff-notice">
+      {data.automaticWhatsApp === false && <>{data.whatsAppSetupRequired ? 'WhatsApp alerts need server configuration.' : 'Automatic WhatsApp alerts are off.'}{' '}</>}
+      {data.automaticOwnerEmail ? <strong>Email alerts are configured for new requests.</strong> : <>Email alerts are off. New requests still appear here.</>}
+    </p>}
+    {isOrders && <form className={supportsEmailAlertFilter ? 'gb-staff-filters gb-staff-filters-email' : 'gb-staff-filters'} onSubmit={e => { e.preventDefault(); filter('search', searchDraft.trim()); }}>
       <div className="gb-staff-search">
         <label htmlFor="staff-search">Search reference, customer or phone</label>
         <div>
@@ -148,99 +172,64 @@ export default function AdminOrdersPage() {
         </select>
       </div>
       <div className="gb-staff-field">
-        <label htmlFor="staff-owner-notification">Owner notification</label>
+        <label htmlFor="staff-owner-notification">WhatsApp alert status</label>
         <select id="staff-owner-notification" value={filters.notification} onChange={e => filter('notification', e.target.value)}>
           <option value="">All notifications</option><option value="attention">Needs attention / uncertain</option>
           {Object.entries(notificationLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
       </div>
-      {filtered && <button type="button" className="gb-text-link" onClick={clearFilters}>Clear filters</button>}
+      {supportsEmailAlertFilter && <div className="gb-staff-field">
+        <label htmlFor="staff-email-alert">Email alert status</label>
+        <select id="staff-email-alert" value={filters.emailAlert} onChange={e => filter('emailAlert', e.target.value)}>
+          <option value="">All email alerts</option><option value="attention">Needs attention</option>
+          {Object.entries(emailLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+      </div>}
+      {filtered && <button type="button" className="gb-text-link gb-staff-clear" onClick={clearFilters}>Clear filters</button>}
     </form>}
     {error && !detailOpen && <div className="gb-staff-notice" role="alert"><p>{error}</p><button className="gb-text-link" onClick={reload}>Reload dashboard</button></div>}
     {isOrders && detailState?.loading && !detailState.fromList && <VinylLoading compact>Loading request details…</VinylLoading>}
     {isOrders && detailState?.error && <div className="gb-staff-notice" role="alert"><p>{detailState.error}</p><button type="button" className="gb-text-link" onClick={() => detail(detailState.id, detailState.fromList)}>Retry request details</button><button type="button" className="gb-text-link" onClick={() => detail(null)}>Dismiss</button></div>}
     <dialog className="gb-staff-sheet" ref={detailDialog} aria-labelledby="staff-request-heading" onClose={restoreDetailFocus}>
-    {selected && <article className="gb-staff-detail" aria-label="Request details">
-      <header className="gb-staff-row">
-        <div>
-          <h2 ref={detailHeading} tabIndex={-1} id="staff-request-heading" className="gb-staff-detail-heading">Request details</h2>
-          <p className="gb-staff-reference">{selected.orderNumber}</p>
-        </div>
-        <button className={button} onClick={() => detailDialog.current?.close()}>Close details</button>
-      </header>
-      {error && detailOpen && <p className="gb-staff-notice" role="alert">{error}</p>}
-      <div className="gb-staff-detail-grid">
-        <section>
-          <h3>Customer and delivery</h3>
-          <p>Customer: {selected.contact?.name || selected.shippingAddress?.fullName || 'Name not recorded'}</p>
-          <p>Phone: {selected.contactPhone || selected.shippingAddress?.phone || 'Not recorded'}</p>
-          <p>Preferred contact: {contactLabels[selected.contact?.preferredMethod] || selected.contact?.preferredMethod || 'Not recorded'}</p>
-          <p>Delivery: {selected.contractVersion === 2 ? Object.values(selected.delivery || {}).filter(Boolean).join(', ') || 'To be discussed' : 'Historical delivery details retained'}</p>
-          {selected.items.some(item => item.deliveryRule === 'kolkata') && <p className="gb-staff-notice">Verify the Kolkata delivery address before confirming this request.</p>}
-          {selected.contactPhone && <div className="gb-staff-actions">
-            <a href={'tel:' + selected.contactPhone} className="gb-text-link">Call customer</a>
-            <a href={'https://wa.me/' + selected.contactPhone.slice(1)} target="_blank" rel="noopener noreferrer" className="gb-text-link">Message customer on WhatsApp</a>
-          </div>}
-        </section>
-        <section>
-          <h3>Request status</h3>
-          <p>Request status: {selected.requestStatus || 'Historical: ' + (selected.orderStatus || 'Unknown')}</p>
-          {!selected.requestStatus && <p className="gb-muted">Historical requests are read-only.</p>}
-          <div className="gb-staff-actions">{(transitions[selected.requestStatus] || []).map(status => <button key={status} className={button} disabled={busy} onClick={() => action(() => orderAPI.updateStatus(selected._id, status, selected.requestStatus), () => 'Request marked ' + status + '.')}>Set {status}</button>)}</div>
-        </section>
-      </div>
-      <section>
-        <h3>Items and pricing</h3>
-        {selected.items.map((item, i) => <div key={i} className="gb-staff-item">
-          <p><strong>{catalogTitle(item, true)} × {item.quantity}</strong></p>
-          {item.designName && <p>Source design · {catalogTitle(item)}</p>}
-          <p>{optionLabel(item.options) || item.size}</p>{item.material && <p>{item.material}</p>}
-          <p>{itemPrice(item)}</p>
-          {item.mode === 'custom' || item.customization ? <><p>Customization · {item.customization || 'See supplied details'}</p>{item.printText && <p>Text to print · {item.printText}</p>}{item.preferredColor && <p>Preferred colour · {item.preferredColor}</p>}</> : <p>Original design request</p>}
-          {item.references?.map((id, index) => <button className="gb-text-link" key={id} onClick={() => download(selected._id, id)}>Download reference {index + 1} for item {i + 1}</button>)}
-        </div>)}
-        {selected.specialInstructions && <p>Additional notes: {selected.specialInstructions}</p>}
-        {selected.contractVersion === 2 && <p><strong>Estimated item subtotal</strong> · {totalsLabel(selected.pricing)}</p>}
-        <p className="gb-muted">Confirm the final price and shipping charges with the customer.</p>
-      </section>
-      <section>
-        <h3>Owner notification</h3>
-        <p>{notificationLabel(selected.notification?.status)}</p>
-        <p className="gb-muted">Notification attempts: {selected.notification?.attempts || 0}</p>
-        {selected.notification?.nextAttemptAt && <p>Next eligible retry: {formatDate(selected.notification.nextAttemptAt)}</p>}
-        <div className="gb-staff-actions">
-          {selected.contractVersion === 2 && data?.automaticWhatsApp === true && ['unconfigured', 'pending', 'processing', 'failed'].includes(selected.notification?.status) && <button className={button} disabled={busy || (selected.notification.status === 'failed' && !selected.notification.retryable)} onClick={() => action(() => orderAPI.retryNotification(selected._id), result => notificationLabel(result.order?.notification?.status))}>{selected.notification.status === 'processing' ? 'Check interrupted attempt' : selected.notification.status === 'failed' ? 'Retry eligible notification' : 'Send WhatsApp alert'}</button>}
-          {manual && <a className="gb-text-link" href={manual} target="_blank" rel="noopener noreferrer">Open owner WhatsApp composer manually</a>}
-        </div>
-        {selected.notification?.status === 'unknown' && <p className="gb-muted">Check the provider outcome before attempting another send.</p>}
-      </section>
-      <details className="gb-staff-history">
-        <summary>Request and notification history</summary>
-        <div>
-          <h3>Request audit history</h3>
-          {selected.statusHistory?.length ? <ul>{selected.statusHistory.map((event, i) => <li key={i}>{requestLabels[event.status] || event.status} · {formatDate(event.timestamp)} · {event.actor || 'Actor not recorded'} {event.note}</li>)}</ul> : <p>No request history recorded.</p>}
-          <h3>Notification history</h3>
-          {selected.notification?.history?.length ? <ul>{selected.notification.history.map((event, i) => <li key={i}>{notificationLabels[event.status] || event.status} · {formatDate(event.timestamp)} · {event.actor} · {event.code}</li>)}</ul> : <p>No notification history recorded.</p>}
-        </div>
-      </details>
-    </article>}
+      {selected && <AdminRequestDetails key={selected._id} order={selected} viewer={account.identity} headingRef={detailHeading}
+        close={() => detailDialog.current?.close()} busy={busy} manual={manual}
+        feedback={detailFeedback?.orderId === selected._id ? detailFeedback : null}
+        onFeedback={feedback => showFeedback(feedback, selected._id)}
+        download={id => download(selected._id, id)}
+        saveStatus={(status, note) => action(() => orderAPI.updateStatus(selected._id, status, selected.requestStatus, note), value => {
+          if (value.order?._id !== selected._id || value.order.requestStatus !== status) throw new Error('Status update was not acknowledged');
+          return { tone: 'success', title: `Request marked ${status}` };
+        }, 'Couldn’t update request status', selected._id)}
+        retryWhatsApp={selected.contractVersion === 2 && data?.automaticWhatsApp === true &&
+          ['unconfigured', 'pending', 'processing', 'failed'].includes(selected.notification?.status) ? () =>
+            action(() => orderAPI.retryNotification(selected._id), value => {
+              if (value.order?._id !== selected._id || !value.order.notification?.status) throw new Error('Alert outcome was not acknowledged');
+              const status = value.order.notification.status;
+              const tone = status === 'failed' ? 'error' : status === 'unknown' ? 'warning' : status === 'delivered' ? 'success' : 'info';
+              return { tone, title: 'WhatsApp alert', message: notificationLabel(status) };
+            }, 'Couldn’t check or send WhatsApp alert', selected._id) : null}
+      />}
     </dialog>
-    {loading && <section aria-busy="true">
+    {loading && !currentResult && <section aria-busy="true">
       {!detailState?.loading && <VinylLoading compact>{isOrders ? 'Loading order requests…' : 'Loading product availability…'}</VinylLoading>}
       <RecordSkeletons cardClass={panel} />
     </section>}
-    {!loading && pagination && <p className="gb-staff-count" role="status">{resultCount} {isOrders ? 'matching request' : 'product'}{resultCount === 1 ? '' : 's'}</p>}
-    {!loading && !error && isOrders && !data?.orders.length && <p className={panel}>{filtered ? 'No requests match these filters.' : 'No order requests yet.'}</p>}
-    {isOrders && data?.orders.map(order => <article className={panel + ' gb-staff-row'} key={order._id}>
+    {pagination && <p className="gb-staff-count" role="status">{resultCount} {isOrders ? 'matching request' : 'product'}{resultCount === 1 ? '' : 's'}</p>}
+    {!loading && !error && isOrders && data?.orders.length === 0 && <p className={panel}>{filtered ? 'No requests match these filters.' : 'No order requests yet.'}</p>}
+    {isOrders && data?.orders.map(order => <article className={panel + ' gb-staff-row gb-staff-request'} key={order._id}>
       <div>
         <h2>{order.contact?.name || order.shippingAddress?.fullName || 'Contact not recorded'}</h2>
         <p className="gb-staff-reference">{order.orderNumber}</p>
-        <p className="gb-muted">{formatDate(order.createdAt)}</p>
+        <p className="gb-muted">Received <StaffDate value={order.createdAt} /></p>
+        {order.items?.length > 0 && <p className="gb-staff-item-preview"><strong>{catalogTitle(order.items[0], true)}</strong> × {order.items[0].quantity}{order.items.length > 1 && <span className="gb-muted"> · +{order.items.length - 1} more</span>}</p>}
+      </div>
+      <div className="gb-staff-request-meta">
         <dl className="gb-staff-statuses">
-          <div><dt>Request</dt><dd className="gb-staff-status">{requestLabels[order.requestStatus] || 'Historical · ' + (order.orderStatus || 'Unknown')}</dd></div>
-          <div><dt>Owner notification</dt><dd className="gb-staff-status" data-status={order.notification?.status}>{notificationLabels[order.notification?.status] || 'Not recorded'}</dd></div>
+          <div><dt>Request</dt><dd><RequestStatus order={order} /></dd></div>
+          <div><dt>WhatsApp alert</dt><dd className="gb-staff-status" data-status={order.notification?.status}>{notificationLabels[order.notification?.status] || 'Not recorded'}</dd></div>
+          {order.ownerEmailStatus && <div><dt>Owner email</dt><dd className="gb-staff-status" data-status={order.ownerEmailStatus}>{emailLabels[order.ownerEmailStatus]}</dd></div>}
         </dl>
-        {order.contractVersion === 2 && <p className="gb-muted">Estimated item subtotal · {totalsLabel(order.pricing)}</p>}
+        {order.contractVersion === 2 && <p><span className="gb-muted">Estimated item subtotal</span> · {totalsLabel(order.pricing)}</p>}
       </div>
       <button id={'staff-request-' + order._id} className={button} aria-haspopup="dialog"
         aria-disabled={detailState?.loading && detailState.id === order._id ? true : undefined}
@@ -248,17 +237,22 @@ export default function AdminOrdersPage() {
         {detailState?.loading && detailState.id === order._id ? 'Opening request…' : 'View request'}<ChevronRight size={16} aria-hidden="true" />
       </button>
     </article>)}
-    {!isOrders && !loading && !error && !products?.products.length && <p className={panel}>No products found.</p>}
+    {!isOrders && !loading && !error && products?.products.length === 0 && <p className={panel}>No products found.</p>}
     {!isOrders && products?.products.map(product => {
       const locked = product.isActive === false || product.upcoming;
       const availability = product.isActive === false ? 'Disabled' : product.upcoming ? 'Upcoming' : product.inStock ? 'Accepting requests' : 'Unavailable';
-      return <article className={panel + ' gb-staff-row'} key={product._id}>
+      const name = catalogTitle(product, true);
+      const changeAvailability = () => action(() => productAPI.setAvailability(product._id, !product.inStock), value => {
+        if (value.productId !== product._id || value.inStock !== !product.inStock) throw new Error('Availability update was not acknowledged');
+        return { tone: 'success', title: value.inStock ? 'Requests reopened' : 'Requests paused', message: `${name} ${value.inStock ? 'is accepting new requests.' : 'now appears as out of stock.'}` };
+      }, `Couldn’t update availability for ${name}`);
+      return <article className={panel + ' gb-staff-row gb-staff-product'} key={product._id}>
         <div>
-          <h2>{catalogTitle(product, true)}</h2>
-          <p className="gb-staff-status">{availability}</p>
+          <h2>{name}</h2>
+          <p className="gb-staff-status" data-status={locked ? undefined : product.inStock ? 'available' : 'paused'}>{availability}</p>
           <p className="gb-muted">{itemPrice(product)}</p>
         </div>
-        {!locked && <button className={button} disabled={busy} onClick={() => action(() => productAPI.setAvailability(product._id, !product.inStock), result => result.inStock ? 'Product is accepting requests.' : 'Product is unavailable.')}>{product.inStock ? 'Set unavailable' : 'Allow requests'}</button>}
+        {!locked && <button className={button} disabled={busy} onClick={changeAvailability}>{product.inStock ? 'Set unavailable' : 'Allow requests'}</button>}
       </article>;
     })}
     {pagination?.totalPages > 1 && <nav className="gb-staff-pagination" aria-label="Pagination">

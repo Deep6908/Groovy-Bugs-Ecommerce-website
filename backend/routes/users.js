@@ -20,7 +20,7 @@ function profile(body) {
   const update = {};
   if ('firstName' in body) update.firstName = text(body.firstName, 'first name', 100);
   if ('lastName' in body) update.lastName = text(body.lastName, 'last name', 100, false);
-  if ('phone' in body) update.phone = phone(body.phone);
+  if ('phone' in body) update.phone = body.phone === '' ? '' : phone(body.phone);
   if (!Object.keys(update).length) fail('No profile changes supplied');
   return update;
 }

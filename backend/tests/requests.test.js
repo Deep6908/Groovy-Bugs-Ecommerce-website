@@ -17,18 +17,21 @@ import Order from '../models/Order.js';
 import Cart from '../models/Cart.js';
 import { mockTransport, ownerMessage } from '../services/notifications.js';
 import { createMetaWhatsAppTransport } from '../services/metaWhatsApp.js';
+import { ownerEmailService } from '../services/ownerEmail.js';
+import { resendTransport } from '../services/resend.js';
 import { publicAvailability } from '../services/requestContract.js';
 import { referenceService } from '../services/references.js';
 import { prepareManifest } from '../services/catalogManifest.js';
 let mongo, server, base, app, customer, other, product, sends;
 const secret = 'synthetic-test-secret-32-characters-only';
+const emailEnv = { RESEND_API_KEY: 'synthetic-api-key', OWNER_EMAIL_FROM: 'sender@example.invalid', OWNER_EMAIL_TO: 'team@example.invalid', STAFF_ORIGIN: 'https://store.example.invalid' };
 const identity = {
   verify: async token => { if (!['customer', 'other', 'admin', 'new', 'disabled', 'conflict'].includes(token)) throw Error('invalid'); return { sub: `test-${token}`, sid: 'test-session' }; },
   getIdentity: async sub => ({ id: sub, primaryEmailAddressId: 'primary', firstName: '', lastName: null,
     emailAddresses: [{ id: 'primary', emailAddress: sub === 'test-conflict' ? 'customer@example.invalid' : `${sub}@example.invalid`, verification: { status: 'verified' } }] }),
 };
 async function start(notification) {
-  app = createApp({ identity, requestSecret: secret, disableRateLimit: true, configurationCheck: () => [], notification: notification ?? { ownerNumber: '' } });
+  app = createApp({ identity, requestSecret: secret, disableRateLimit: true, configurationCheck: () => [], notification: notification ?? { ownerNumber: '' }, ownerEmail: { env: {} } });
   server = app.listen(0, '127.0.0.1'); await new Promise(resolve => server.once('listening', resolve)); base = `http://127.0.0.1:${server.address().port}`;
 }
 const call = async (url, { method = 'GET', token, body, headers = {} } = {}) => {
@@ -66,6 +69,87 @@ beforeEach(async () => {
   [customer, other] = await User.create(['customer', 'other', 'admin'].map(role => ({ clerkId: `test-${role}`, email: `${role}@example.invalid`, firstName: 'Synthetic', lastName: '', role: role === 'admin' ? 'admin' : 'customer' })));
   product = await Product.create({ name: 'Synthetic tee', description: 'Synthetic catalog', category: 'Tees', price: 500, image: '/images/logo.jpg', inventory: 7, sizes: [{ size: 'M', price: 550 }] });
   app.locals.notifications = createApp({ notification: { ownerNumber: '' } }).locals.notifications; sends = 0;
+  app.locals.ownerEmail = ownerEmailService({ env: {} });
+});
+test('contact sends all topics to the official inbox and surfaces failed attempts', async () => {
+  const messages = [];
+  let accepted = true;
+  app.locals.contactMail = resendTransport({ env: emailEnv, sendRequest: async (url, options) => {
+    messages.push({ url, key: options.headers['Idempotency-Key'], ...JSON.parse(options.body) });
+    return accepted ? Response.json({ id: 'synthetic-contact-id' }) : Response.json({}, { status: 403 });
+  } });
+  const note = { email: 'customer@example.invalid', message: 'A synthetic message.', topic: 'question' };
+  const headers = { 'Idempotency-Key': randomUUID() };
+  const send = body => call('/api/contact', { method: 'POST', headers, body });
+  assert.equal((await send({ ...note, to: 'someone@example.invalid' })).status, 400);
+  assert.equal((await send({ ...note, email: 'customer@example.invalid\r\nBcc: someone@example.invalid' })).status, 400);
+  assert.equal((await send({ ...note, topic: ['review'] })).status, 400);
+  assert.equal(messages.length, 0);
+  for (const topic of ['question', 'feedback', 'review']) {
+    headers['Idempotency-Key'] = randomUUID();
+    const response = await send({ ...note, topic });
+    assert.equal(response.status, 202);
+    assert.deepEqual(response.body, { accepted: true });
+    assert.equal(response.cache, 'no-store');
+    const last = messages.at(-1);
+    assert.equal(last.url, 'https://api.resend.com/emails');
+    assert.equal(last.key, `groovy-bugz-contact/${headers['Idempotency-Key']}`);
+    assert.deepEqual(last.to, ['groovy.bugz1@gmail.com']);
+    assert.equal(last.reply_to, note.email);
+    assert.match(last.subject, new RegExp(topic, 'i'));
+    assert(last.text.includes(note.message));
+  }
+  accepted = false;
+  headers['Idempotency-Key'] = randomUUID();
+  assert.equal((await send(note)).status, 502);
+});
+
+test('new requests trigger one staff-only email after saving, including concurrent repeats', async () => {
+  const messages = [];
+  app.locals.ownerEmail = ownerEmailService({ env: emailEnv, sendRequest: async (url, options) => {
+    messages.push({ url, options, stored: await Order.findOne() });
+    return Response.json({ id: 'synthetic-email-id' });
+  } });
+  const key = randomUUID();
+  const results = await Promise.all(Array.from({ length: 4 }, () => submit(payload(), key)));
+  assert.equal(results.filter(result => result.status === 201).length, 1);
+  assert(results.every(result => result.body.saved && result.body.request.ownerEmailStatus === undefined));
+  assert.equal(await Order.countDocuments(), 1);
+  assert.equal(messages.length, 1);
+  const { url, options, stored } = messages[0];
+  assert.equal(stored.requestStatus, 'submitted');
+  assert.equal(stored.ownerEmailStatus, 'pending');
+  assert.equal(url, 'https://api.resend.com/emails');
+  assert.equal(options.headers['Idempotency-Key'], `groovy-bugz-request/${stored.orderNumber}`);
+  const message = JSON.parse(options.body);
+  assert.deepEqual(message.to, [emailEnv.OWNER_EMAIL_TO]);
+  assert.equal(message.from, emailEnv.OWNER_EMAIL_FROM);
+  assert.match(message.subject, new RegExp(stored.orderNumber));
+  assert(message.text.includes(`${emailEnv.STAFF_ORIGIN}/admin/orders?request=${stored._id}`));
+  assert.doesNotMatch(message.text, /Synthetic|9876543210/);
+  const staff = await call('/api/orders', { token: 'admin' });
+  assert.equal(staff.body.automaticOwnerEmail, true);
+  assert.equal(staff.body.orders[0].ownerEmailStatus, 'accepted');
+  assert.equal((await call(`/api/orders/${stored._id}`, { token: 'customer' })).body.order.ownerEmailStatus, undefined);
+});
+test('email rejection and an uncertain response leave guest requests saved and visible', async () => {
+  const session = await call('/api/orders/guest-session', { method: 'POST', body: {} });
+  for (const [providerStatus, expected] of [[403, 'failed'], [503, 'unknown']]) {
+    app.locals.ownerEmail = ownerEmailService({ env: emailEnv, sendRequest: async () => Response.json({}, { status: providerStatus }) });
+    const result = await submit(payload(), randomUUID(), null, { 'X-Guest-Token': session.body.guestToken });
+    assert.equal(result.status, 201);
+    assert.equal(result.body.request.requestStatus, 'submitted');
+    assert.equal(result.body.request.notification.status, 'unconfigured');
+    const detail = await call(`/api/orders/${result.body.request._id}`, { token: 'admin' });
+    assert.equal(detail.body.order.ownerEmailStatus, expected);
+  }
+  const attention = await call('/api/orders?emailAlert=attention&limit=1', { token: 'admin' });
+  assert.equal(attention.body.pagination.totalOrders, 2);
+  assert.equal(attention.body.orders.length, 1);
+  const failed = await call('/api/orders?emailAlert=failed', { token: 'admin' });
+  assert.deepEqual(failed.body.orders.map(order => order.ownerEmailStatus), ['failed']);
+  assert.equal((await call('/api/orders?emailAlert=made-up', { token: 'admin' })).status, 400);
+  assert.equal((await call('/api/orders?emailAlert=attention', { token: 'customer' })).status, 403);
 });
 test('HTTP role/owner controls are enforced independently of frontend guards', async () => {
   for (const url of ['/api/orders', '/api/products/admin/all']) {

@@ -9,6 +9,6 @@ export default function CartSidebar({ isOpen, onClose }) {
   }, [isOpen]);
   return <dialog ref={ref} onCancel={onClose} onClose={onClose} className="bg-[#121018] text-white p-0 w-full max-w-xl max-h-[95vh] rounded-xl backdrop:bg-black/70">
     <button onClick={onClose} aria-label="Close cart" className="absolute right-4 top-4 z-10 bg-gray-800 p-2 rounded">Close</button>
-    {isOpen && <CartPage onSaved={onClose} />}
+    {isOpen && <CartPage />}
   </dialog>;
 }

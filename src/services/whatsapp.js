@@ -15,6 +15,13 @@ const getWhatsAppNumber = () =>
         import.meta.env.VITE_WHATSAPP_ORDER_NUMBER
     );
 
+export function buildWhatsAppEnquiryUrl(manualUrl, reference) {
+    if (!manualUrl || !reference) return null;
+    const url = new URL(manualUrl);
+    url.searchParams.set('text', `Hi Groovy Bugz! I’d like to ask about my order request.\n\nRequest reference: ${reference}\n\nMy enquiry:`);
+    return url.href;
+}
+
 /**
  * validateShippingAddress — returns an array of error strings (empty = valid).
  * Used by CartSidebar before allowing the WhatsApp button.

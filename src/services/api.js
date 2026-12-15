@@ -49,7 +49,10 @@ export const orderAPI = {
   createRequest: async (payload, key, guestToken) => (await api.post('/api/orders', payload, { headers: { 'Idempotency-Key': key, ...(guestToken ? { 'X-Guest-Token': guestToken } : {}) } })).data,
   getById: async (id, requestToken, signal) => (await api.get(`/api/orders/${id}`, { headers: requestToken ? { 'X-Request-Token': requestToken } : {}, signal })).data,
   getByUserId: async (id, params = {}) => (await api.get(`/api/orders/user/${id}`, { params })).data,
-  getAll: async (params = {}, signal) => (await api.get('/api/orders', { params, signal })).data,
+  getAll: async (filters = {}, signal) => {
+    const params = Object.fromEntries(Object.entries(filters).filter(([, value]) => value !== '' && value != null));
+    return (await api.get('/api/orders', { params, signal })).data;
+  },
   updateStatus: async (id, status, expectedStatus, note = '') => (await api.put(`/api/orders/${id}/status`, { status, expectedStatus, note })).data,
   retryNotification: async id => (await api.post(`/api/orders/${id}/notification-retry`, {})).data,
 };

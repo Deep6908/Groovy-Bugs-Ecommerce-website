@@ -254,44 +254,6 @@
   }
 }
 
-/* Custom scrollbar for webkit browsers */
-::-webkit-scrollbar {
-  width: 8px;
-}
-
-::-webkit-scrollbar-track {
-  background: #1a1a1a;
-}
-
-::-webkit-scrollbar-thumb {
-  background: #6c4f8c;
-  border-radius: 4px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: #8a6db0;
-}
-
-/* Toast customization */
-.Toastify__toast {
-  background: #232323 !important;
-  color: white !important;
-  border: 1px solid #6c4f8c !important;
-  border-radius: 12px !important;
-}
-
-.Toastify__toast--success {
-  background: #232323 !important;
-}
-
-.Toastify__toast--error {
-  background: #232323 !important;
-}
-
-.Toastify__progress-bar {
-  background: #6c4f8c !important;
-}
-
 /* Ensure all text is visible */
 .text-white {
   color: #ffffff !important;

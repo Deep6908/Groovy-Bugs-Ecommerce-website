@@ -21,6 +21,14 @@ const app = createApp({ identity: { verify: async token => {
   if (!['customer', 'other', 'admin'].includes(token)) throw Error('invalid'); return { sub: `test-${token}`, sid: 'test-session' };
 } }, requestSecret: 'browser-test-only-secret-32-characters', configurationCheck: () => [], disableRateLimit: true,
 referenceStorage: { directory, bucket: '' },
+contactMail: {
+  env: { RESEND_API_KEY: 'browser-test-key', OWNER_EMAIL_FROM: 'sender@example.invalid' },
+  sendRequest: async () => Response.json({ id: 'browser-test-contact' }),
+},
+ownerEmail: {
+  env: { RESEND_API_KEY: 'browser-test-key', OWNER_EMAIL_FROM: 'sender@example.invalid', OWNER_EMAIL_TO: 'team@example.invalid', STAFF_ORIGIN: 'https://store.example.invalid' },
+  sendRequest: async () => Response.json({ id: 'browser-test-email' }),
+},
 notification: { transport: { configured: true, async send() { return outcome; } }, ownerNumber: '+919876543210' } });
 const host = express(); host.use(express.json());
 host.post('/__test/reset', async (req, res) => {
@@ -33,6 +41,14 @@ host.post('/__test/reset', async (req, res) => {
 host.post('/__test/retry-ready', async (req, res) => {
   outcome = { status: 'accepted', code: 'accepted', messageId: 'synthetic-provider-id' };
   await Order.updateMany({}, { $set: { 'notification.nextAttemptAt': new Date(0) } }); res.json({ ok: true });
+});
+host.post('/__test/account-history', async (req, res) => {
+  const result = await Order.collection.insertOne({ userId: 'test-customer', orderNumber: 'HISTORICAL-ACCOUNT-001',
+    createdAt: new Date('2020-01-01T00:00:00Z'), orderStatus: 'delivered',
+    items: [{ name: 'Historical tote with a deliberately long product name for wrapping', quantity: 1, price: 350, image: '/missing-test-image.jpg' },
+      { name: 'Historical custom poster', quantity: 2, price: 50, mode: 'custom', customization: 'Keep this disposable customization note intact.', options: { size: 'A4' } }],
+    statusHistory: [{ status: 'delivered', timestamp: new Date('2020-01-02T00:00:00Z') }] });
+  res.json({ id: result.insertedId });
 });
 host.post('/__test/showcase', async (req, res) => {
   const common = { approval: 'approved', designKey: 'browser-synthetic-riff', designName: 'Synthetic Riff', designKind: 'original', description: 'Synthetic design for testing',
@@ -50,6 +66,8 @@ host.post('/__test/showcase', async (req, res) => {
       { key: 'standard-natural', quality: 'Standard', color: 'Natural', priceType: 'range', price: 350, priceMax: 400 },
       { key: 'premium-black', quality: 'Premium', color: 'Black', priceType: 'range', price: 450, priceMax: 500 },
     ] },
+    ...(req.query.withCropTop === 'true' ? [{ ...common, name: 'Synthetic Crop Top', designName: 'Synthetic Crop Top', catalogKey: 'browser-crop', slug: 'browser-crop', productType: 'crop-top', price: 600, priceMax: 650, variants: [{ key: 'black-m', size: 'M', color: 'Black', priceType: 'range', price: 600, priceMax: 650 }] }] : []),
+    ...(req.query.withPouch === 'true' ? [{ ...common, name: 'Synthetic Pouch', designName: 'Synthetic Pouch', catalogKey: 'browser-pouch', slug: 'browser-pouch', productType: 'pouch', price: 170, priceMax: 200 }] : []),
   ] });
   await Product.insertMany(products); res.json({ saved: true });
 });

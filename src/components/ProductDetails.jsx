@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+﻿import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, ImagePlus, PackageOpen, RefreshCw } from 'lucide-react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAccount } from '../context/AccountContext';
@@ -152,9 +152,9 @@ export function ProductConfigurator({ product: initialProduct, startCustom = fal
         deliveryRule: restricted ? 'kolkata' : product.deliveryRule, mode: custom ? 'custom' : 'original' };
       if (editItem) await cart.editSelection(editItem, selection, quantity);
       else await cart.addToCart(selection, quantity);
-      if (!controller.signal.aborted) navigate('/cart', { replace: !!editItem, state: { focusReview: true } });
+      if (editItem && !controller.signal.aborted) navigate('/cart', { replace: true, state: { focusCart: true } });
     } catch (failure) {
-      if (!controller.signal.aborted) setError(uploadPending ? `A reference upload didn’t finish. ${errorMessage(failure)} Try again or remove the file.` : errorMessage(failure));
+      if (!controller.signal.aborted) setError(uploadPending ? `A reference upload didn’t finish. ${errorMessage(failure)} Try again or remove the file.` : `${failure.response || failure.code ? errorMessage(failure) : failure.message} Your selections are still here. Try again.`);
     }
     finally {
       if (activeUpload.current === controller) activeUpload.current = null;
@@ -216,7 +216,7 @@ export function ProductConfigurator({ product: initialProduct, startCustom = fal
       {upload && <div><LoadingStatus>{upload.label}</LoadingStatus><progress className="gb-upload-progress" aria-label="Reference transfer" max={1} value={upload.fraction} /></div>}
       {needChoice && <p id="gb-selection-needed" className="gb-muted">{pending ? `Choose ${groups.find(group => !group.value).label.toLowerCase()} to continue.` : 'Choose an available combination to continue.'}</p>}
       {cart.loading && !cart.error && <p className="gb-muted" role="status">Getting your request cart ready…</p>}
-      <div className="gb-actions gb-selection-actions"><button type="submit" className="gb-button" aria-describedby={needChoice ? 'gb-selection-needed' : undefined} disabled={busy || cart.loading || needChoice || checkingStock}>{upload ? 'Uploading…' : busy ? 'Saving selection…' : editItem ? 'Save changes' : custom ? 'Continue to request' : 'Add to request'} <ArrowRight size={17} aria-hidden="true" /></button>
+      <div className="gb-actions gb-selection-actions"><button type="submit" className="gb-button" aria-describedby={needChoice ? 'gb-selection-needed' : undefined} disabled={busy || cart.loading || needChoice || checkingStock}>{upload ? 'Uploading…' : busy ? 'Saving selection…' : editItem ? 'Save changes' : 'Add to cart'} <ArrowRight size={17} aria-hidden="true" /></button>
         {canCustomize(product) && !custom && onCustom && <button type="button" className="gb-button gb-outline" onClick={onCustom}>Customize this design</button>}</div>
     </form>}
     <details className="gb-product-notes"><summary>Product and ordering details</summary>
@@ -262,7 +262,7 @@ export default function ProductDetails() {
   const returnTo = location.state?.returnTo;
   const browsePath = typeof returnTo === 'string' && returnTo.startsWith('/') && !returnTo.startsWith('//') ? returnTo : '/shop';
   return <main id="main-content" tabIndex={-1} className="gb-wrap gb-section gb-product-page">
-    <Link to={editing ? '/cart' : browsePath} state={editing ? undefined : { showResult: location.state?.resultId, browseKey: location.state?.browseKey }} className="gb-text-link"><ArrowLeft size={16} aria-hidden="true" /> {editing ? 'Back to request' : 'Back to designs'}</Link>
+    <Link to={editing ? '/cart' : browsePath} state={editing ? undefined : { showResult: location.state?.resultId, browseKey: location.state?.browseKey }} className="gb-text-link"><ArrowLeft size={16} aria-hidden="true" /> {editing ? 'Back to cart' : 'Back to designs'}</Link>
     {(state.id !== id || state.loading) ? <ProductSkeleton /> : state.error ? <div className="gb-empty" role="alert">{state.missing ? 'This product is unavailable.' : state.error}{!state.missing && <button className="gb-text-link" onClick={checkStock}>Retry product</button>}</div> :
       <div className="gb-product-layout gb-product-ready">
         <header className="gb-product-title"><p className="gb-kicker">{editing ? 'Edit request selection' : state.product.posterFormats?.length > 1 ? 'Posters' : catalogTypes[state.product.productType]?.[1] || state.product.category}</p><h1>{catalogTitle(state.product)}</h1></header>

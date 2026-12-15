@@ -36,8 +36,10 @@ export function catalogSelection(product, item) {
 }
 
 export function checkDelivery(items, delivery) {
-  if (!items.some(item => item.deliveryRule === 'kolkata')) return;
-  if (!['kolkata', 'calcutta', 'কলকাতা'].includes(delivery.city.toLowerCase())) fail('13 × 19-inch posters are available only for delivery in Kolkata. Enter Kolkata as your delivery city or choose an A4 poster.', 422);
+  const restricted = items.filter(item => item.deliveryRule === 'kolkata');
+  if (!restricted.length) return;
+  const affected = restricted.map(item => item.name).filter(Boolean).join(', ');
+  if (!['kolkata', 'calcutta', 'কলকাতা'].includes(delivery.city.toLowerCase())) fail(`13 × 19-inch posters are available only for delivery in Kolkata.${affected ? ` Affected items: ${affected}.` : ''} For delivery elsewhere, edit your cart to choose A4 or remove the affected items.`, 422);
   if (!delivery.address) fail('Enter your Kolkata delivery address for the 13 × 19-inch poster.', 422);
 }
 

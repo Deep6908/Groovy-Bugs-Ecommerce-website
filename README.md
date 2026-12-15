@@ -85,6 +85,16 @@ npm run dev
 # The frontend will start on http://localhost:5173
 ```
 
+### Email alerts for staff
+
+Newly saved requests can trigger a staff email through Resend. The email contains the request reference and a link to the protected admin dashboard. For a local inbox test, create a sending API key, use `onboarding@resend.dev` as the sender, and use the email address on your Resend account as the recipient. For ongoing use, verify a domain you own and choose a sender address on that domain. [Resend test sender](https://resend.com/changelog/v0-integration) · [Resend domain setup](https://resend.com/docs/dashboard/domains/introduction)
+
+Set `RESEND_API_KEY`, `OWNER_EMAIL_FROM`, `OWNER_EMAIL_TO`, and `STAFF_ORIGIN` in [the backend environment](backend/.env.example). `STAFF_ORIGIN` is the HTTPS address of the storefront for those requests, with no path or trailing slash. Restart the backend to load the values.
+
+The Contact form shares `RESEND_API_KEY` and `OWNER_EMAIL_FROM`. It sends questions, feedback and reviews to `groovy.bugz1@gmail.com`, with the customer’s email as Reply-To. Resend’s test sender works only for the mailbox associated with the Resend account. Use a verified sender domain for production.
+
+Submit a synthetic request and check both the inbox and **Admin requests**. **Accepted by provider** means Resend accepted the email. Inbox delivery is verified separately. The app makes one email attempt per newly saved request. Earlier requests and repeat submissions of the same request trigger zero sends. Requests remain available in the dashboard if an email fails or its outcome is uncertain.
+
 ### Automatic WhatsApp alerts for staff
 
 In WhatsApp Manager, create a text template named `groovybugz_new_request` in English (US). Use one positional body variable for the request reference. Example body wording is “New Groovy Bugz order request {{1}} is ready for review in Admin requests.” If you add a button, use a fixed URL to your protected `/admin/orders` page. Wait for Meta to approve the template. [Meta Cloud API setup](https://developers.facebook.com/documentation/business-messaging/whatsapp/overview)

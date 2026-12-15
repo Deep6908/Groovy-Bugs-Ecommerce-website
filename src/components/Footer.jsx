@@ -1,45 +1,5 @@
-import React, { useRef, useState } from "react";
-import emailjs from '@emailjs/browser'; 
+import React from "react";
 import { FaFacebookF, FaInstagram, FaPinterestP } from 'react-icons/fa';
-import { IoSend } from 'react-icons/io5';
-
-export const ContactForm = () => {
-  const form = useRef();
-  const sending = useRef(false);
-  const [status, setStatus] = useState('idle');
-
-  async function sendEmail(event) {
-    event.preventDefault();
-    if (sending.current || !serviceID || !templateID2 || !publicKey) return;
-    sending.current = true;
-    setStatus('sending');
-    try {
-      await emailjs.sendForm(serviceID, templateID2, form.current, { publicKey });
-      form.current?.reset();
-      setStatus('success');
-    } catch { setStatus('error'); }
-    finally { sending.current = false; }
-  }
-
-  if (!serviceID || !templateID2 || !publicKey) return null;
-
-  return <form ref={form} onSubmit={sendEmail} className="gb-request-form gb-narrow">
-    <h2>Send a message</h2>
-    <fieldset disabled={status === 'sending'}>
-      <label>Your email address<input type="email" name="user_email" autoComplete="email" maxLength={254} required /></label>
-      <label>Message<textarea name="message" rows={4} maxLength={1200} required /></label>
-    </fieldset>
-    <button type="submit" className="gb-button" disabled={status === 'sending'}>{status === 'sending' ? 'Sending…' : 'Send message'} <IoSend aria-hidden="true" /></button>
-    {status === 'success' && <p role="status">Your message was sent.</p>}
-    {status === 'error' && <p role="alert" className="gb-error">The message could not be sent. Please retry.</p>}
-  </form>;
-};
-
-const serviceID = import.meta.env.VITE_EMAILJS_SERVICE_ID;
-const templateID2 = import.meta.env.VITE_EMAILJS_TEMPLATE_ID;
-const publicKey = import.meta.env.VITE_EMAILJS_PUBLIC_KEY;
-
-
 // B. THE MAIN FOOTER COMPONENT (No changes needed here)
 const Footer = () => {
   const moreLinks = [
@@ -114,7 +74,7 @@ const Footer = () => {
         </div>
         
         {/* Contact Form Section */}
-        <ContactForm />
+        <a href="/contact">Contact Groovy Bugz</a>
 
         {/* Copyright Section */}
         <div className="mt-16 text-center">

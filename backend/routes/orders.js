@@ -14,6 +14,7 @@ export function publicRequest(order, staff = false) {
   for (const key of ['contentHash', 'guestAccessHash', 'guestId', 'idempotencyScope', 'idempotencyKey', '__v', 'userId', 'userEmail', 'billingAddress', 'notes']) delete value[key];
   if (value.notification) { delete value.notification.providerMessageId; delete value.notification.attemptId; }
   if (!staff) {
+    delete value.ownerEmailStatus;
     for (const item of value.items || []) { item.referenceCount = item.references?.length || 0; delete item.references; }
     for (const event of value.statusHistory || []) { delete event.actor; delete event.note; }
     if (value.notification) delete value.notification.history;
@@ -35,6 +36,7 @@ const submit = asyncRoute(async (req, res) => {
   const token = req.user ? null : access.requestToken(req.get('X-Guest-Token'), key);
   const hash = inputHash(input);
   const filter = { contractVersion: 2, idempotencyScope: scope, idempotencyKey: key };
+  const { notifications, ownerEmail } = req.app.locals;
   let order = await Order.findOne(filter).select(internal);
   let created = false;
   if (!order) {
@@ -48,7 +50,8 @@ const submit = asyncRoute(async (req, res) => {
         source: 'whatsapp', contact: input.contact, delivery: input.delivery, specialInstructions: input.notes, items,
         pricing: summarizePrices(items),
         requestStatus: 'submitted', statusHistory: [{ status: 'submitted', timestamp: new Date(), actor: req.user?.clerkId || 'guest' }],
-        notification: { status: req.app.locals.notifications.configured ? 'pending' : 'unconfigured', attempts: 0, history: [] },
+        notification: { status: notifications.configured ? 'pending' : 'unconfigured', attempts: 0, history: [] },
+        ownerEmailStatus: ownerEmail.configured ? 'pending' : undefined,
       }); created = true;
     } catch (error) {
       if (error.code !== 11000) throw error;
@@ -57,12 +60,16 @@ const submit = asyncRoute(async (req, res) => {
     }
   }
   if (order.contentHash !== hash) fail('Idempotency key was already used for different content', 409);
-  if (created && req.app.locals.notifications.configured) {
-    // The durable request is already committed. A failed attempt never turns save into failure.
-    try { order = await req.app.locals.notifications.attempt(order._id, 'submission'); } catch { /* visible persisted pending/processing recovery state */ }
+  if (created) {
+    // Only the caller that created the durable request attempts notifications.
+    const [whatsApp] = await Promise.allSettled([
+      notifications.configured ? notifications.attempt(order._id, 'submission') : order,
+      ownerEmail.configured ? ownerEmail.attempt(order) : undefined,
+    ]);
+    if (whatsApp.status === 'fulfilled') order = whatsApp.value;
   }
   res.status(created ? 201 : 200).json({ success: true, saved: true, request: publicRequest(order),
-    requestToken: token, manualWhatsAppUrl: req.app.locals.notifications.manualUrl(order) });
+    requestToken: token, manualWhatsAppUrl: notifications.manualUrl(order) });
 });
 // Both old URL entrypoints now share exactly one contract; no sale/stock/cart side effects.
 router.post(['/', '/whatsapp'], optionalAuth, submit);
@@ -75,13 +82,18 @@ router.get('/user/:userId', requireAuth, asyncRoute(async (req, res) => {
   res.json({ orders: orders.map(order => publicRequest(order)), pagination: { currentPage: page, totalPages: Math.ceil(total / limit), totalOrders: total } });
 }));
 router.get('/', requireAuth, requireAdmin, asyncRoute(async (req, res) => {
-  const { page, limit, skip } = pageQuery(req.query, ['status', 'notification', 'search']);
+  const { page, limit, skip } = pageQuery(req.query, ['status', 'notification', 'emailAlert', 'search']);
   const filter = {};
   if (req.query.status) { if (!Object.hasOwn(transitions, req.query.status)) fail('Invalid request status'); filter.requestStatus = req.query.status; }
   if (req.query.notification === 'attention') filter.$or = [{ 'notification.status': { $in: ['failed', 'unknown', 'pending', 'unconfigured', 'processing'] } }, { contractVersion: { $ne: 2 } }];
   else if (req.query.notification) {
     if (!['failed', 'unknown', 'pending', 'processing', 'unconfigured', 'accepted', 'delivered'].includes(req.query.notification)) fail('Invalid notification state');
     filter['notification.status'] = req.query.notification;
+  }
+  if (req.query.emailAlert === 'attention') filter.ownerEmailStatus = { $in: ['pending', 'failed', 'unknown'] };
+  else if (req.query.emailAlert) {
+    if (!['pending', 'accepted', 'failed', 'unknown'].includes(req.query.emailAlert)) fail('Invalid email alert state');
+    filter.ownerEmailStatus = req.query.emailAlert;
   }
   if (req.query.search) {
     const search = literalRegex(text(req.query.search, 'search', 100));
@@ -90,7 +102,8 @@ router.get('/', requireAuth, requireAdmin, asyncRoute(async (req, res) => {
   }
   const [orders, total] = await Promise.all([Order.find(filter).sort({ createdAt: -1, _id: -1 }).skip(skip).limit(limit), Order.countDocuments(filter)]);
   res.json({ orders: orders.map(order => publicRequest(order, true)), pagination: { currentPage: page, totalPages: Math.ceil(total / limit), totalOrders: total },
-    automaticWhatsApp: req.app.locals.notifications.configured, whatsAppSetupRequired: req.app.locals.notifications.setupRequired });
+    automaticWhatsApp: req.app.locals.notifications.configured, whatsAppSetupRequired: req.app.locals.notifications.setupRequired,
+    automaticOwnerEmail: req.app.locals.ownerEmail.configured, supportsEmailAlertFilter: true });
 }));
 router.get('/number/:reference', requireAuth, requireAdmin, asyncRoute(async (req, res) => {
   const order = await Order.findOne({ orderNumber: text(req.params.reference, 'reference', 100) });
