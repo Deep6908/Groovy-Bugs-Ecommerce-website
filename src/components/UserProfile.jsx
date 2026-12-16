@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useRef } from 'react';
-import { useClerk } from '@clerk/clerk-react';
+import { useClerk } from '@clerk/react';
 import { ArrowLeft, ArrowUpRight, ChevronRight, SlidersHorizontal, Check, Clock, HelpCircle, LogOut, Package, Plus, Search, User, XCircle } from 'lucide-react';
 import { useAccount } from '../context/AccountContext';
 import { orderAPI, errorMessage } from '../services/api';

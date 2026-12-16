@@ -400,6 +400,14 @@
 .gb-store .gb-auth :is(h1, h2) { font-size: clamp(1.85rem, 3.4vw, 2.35rem); line-height: 1.12; }
 .gb-auth .gb-clerk-root { width: min(100%, 25rem); min-width: 0; }
 .gb-auth :is(.gb-clerk-box, .gb-clerk-card) { width: 100%; min-width: 0; max-width: 100%; }
+.gb-auth .gb-clerk-card { padding-inline: clamp(1rem, 5vw, 2rem); }
+.gb-auth :is(.gb-clerk-message, [role="alert"]) {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.gb-auth :is(.gb-clerk-message, [role="alert"]) > * { min-width: 0; }
 .gb-clerk-label { color: #eee9df; }
 .gb-clerk-link { color: #c7a9f1; }
 .gb-account-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); align-items: start; gap: 1rem; margin-top: 1.5rem; }

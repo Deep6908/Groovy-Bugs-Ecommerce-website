@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
-import { UserButton, useAuth } from '@clerk/clerk-react';
+import { UserButton, useAuth } from '@clerk/react';
 import { Menu, ShoppingBag, X } from 'lucide-react';
 import { useAccount } from '../context/AccountContext';
 
@@ -40,7 +40,7 @@ export default function Navbar({ cartCount }) {
         {isSignedIn && <Link to="/profile" onClick={() => setOpen(false)}>Account</Link>}
       </nav>
       <div className="gb-nav-actions">
-        {isSignedIn ? <UserButton afterSignOutUrl="/" /> : <Link className="gb-sign-in" to="/sign-in">Sign in</Link>}
+        {isSignedIn ? <UserButton /> : <Link className="gb-sign-in" to="/sign-in">Sign in</Link>}
         <Link to="/cart" className="gb-cart-link" aria-label={`Request cart (${cartCount})`}><ShoppingBag size={17} aria-hidden="true" /><span>{cartCount}</span></Link>
         <button ref={toggle} type="button" className="gb-menu" aria-label={open ? 'Close menu' : 'Open menu'} aria-controls="site-navigation" aria-expanded={open} onClick={event => { focusOnOpen.current = event.detail === 0; setOpen(!open); }}>{open ? <X aria-hidden="true" /> : <Menu aria-hidden="true" />}</button>
       </div>

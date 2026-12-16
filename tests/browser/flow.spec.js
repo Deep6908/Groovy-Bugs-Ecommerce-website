@@ -35,11 +35,16 @@ test('guest selections merge on sign-in and an unavailable token preserves the a
   await expect(page.getByLabel('Phone with country code')).toHaveValue('+919876543210');
   await page.reload();
   await expect(page.getByText('Quantity: 3')).toBeVisible();
-  await page.evaluate(() => sessionStorage.setItem('fixture-missing-token', '1'));
+  await page.evaluate(() => sessionStorage.setItem('fixture-token-failure', 'offline'));
   await page.getByRole('button', { name: 'Submit order request' }).click();
+  await expect(page.getByRole('alert')).toContainText('Reconnect and try again');
+  await expect(page.getByRole('link', { name: 'Sign in again' })).toHaveCount(0);
+  expect((await (await request.get(api + '/orders', { headers: { Authorization: 'Bearer admin' } })).json()).orders).toHaveLength(0);
+  await page.evaluate(() => sessionStorage.setItem('fixture-token-failure', 'missing'));
+  await page.getByRole('button', { name: 'Retry request' }).click();
   await expect(page.getByRole('alert')).toContainText('Sign in again');
   expect((await (await request.get(api + '/orders', { headers: { Authorization: 'Bearer admin' } })).json()).orders).toHaveLength(0);
-  await page.evaluate(() => sessionStorage.removeItem('fixture-missing-token'));
+  await page.evaluate(() => sessionStorage.removeItem('fixture-token-failure'));
   await page.getByRole('button', { name: 'Retry request' }).click();
   await expect(page.getByRole('heading', { name: 'Request saved' })).toBeVisible();
   await page.getByRole('link', { name: 'My Requests', exact: true }).click();

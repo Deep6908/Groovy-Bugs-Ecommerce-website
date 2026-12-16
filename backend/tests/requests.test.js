@@ -180,14 +180,37 @@ test('verified new identity provisions concurrently without body claims or email
   await User.create({ clerkId: 'test-disabled', email: 'disabled@example.invalid', firstName: 'Disabled', isActive: false });
   assert.equal((await call('/api/users/clerk-sync', { method: 'POST', token: 'disabled', body: {} })).status, 403);
 });
-test('real Clerk SDK cryptographic verification rejects invalid signatures using a local test key', async () => {
-  const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+test('real Clerk SDK checks signature, expiry and authorized party with a 3072-bit key', async () => {
+  const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 3072 });
   const jwtKey = publicKey.export({ type: 'spki', format: 'pem' });
-  const input = [Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT', cat: 'cl_B7d4PD111AAA' })).toString('base64url'), Buffer.from(JSON.stringify({ sub: 'test-customer', sid: 'session', azp: 'http://localhost:5173', iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 120 })).toString('base64url')].join('.');
-  const jwt = `${input}.${sign('RSA-SHA256', Buffer.from(input), privateKey).toString('base64url')}`;
-  assert.equal((await verifyToken(jwt, { jwtKey, authorizedParties: ['http://localhost:5173'] })).sub, 'test-customer');
+  const now = Math.floor(Date.now() / 1000);
+  const authorizedParties = ['http://localhost:5173'];
+  const issue = (claims = {}) => {
+    const header = { alg: 'RS256', typ: 'JWT', cat: 'cl_B7d4PD111AAA' };
+    const payload = { sub: 'test-customer', sid: 'session', azp: authorizedParties[0], iat: now - 120, exp: now + 120, ...claims };
+    const input = [header, payload].map(value => Buffer.from(JSON.stringify(value)).toString('base64url')).join('.');
+    return `${input}.${sign('RSA-SHA256', Buffer.from(input), privateKey).toString('base64url')}`;
+  };
+  const jwt = issue();
+  const options = { jwtKey, authorizedParties };
+  assert.equal((await verifyToken(jwt, options)).sub, 'test-customer');
+  await assert.rejects(verifyToken(issue({ azp: 'https://other.example.invalid' }), options));
+  await assert.rejects(verifyToken(issue({ exp: now - 60 }), options));
   const parts = jwt.split('.'); parts[1] = Buffer.from(JSON.stringify({ sub: 'test-admin' })).toString('base64url');
-  await assert.rejects(verifyToken(parts.join('.'), { jwtKey }));
+  await assert.rejects(verifyToken(parts.join('.'), options));
+});
+test('CORS preflight permits the configured storefront and denies other origins', async () => {
+  const storefront = (process.env.FRONTEND_URL || 'http://localhost:5173').split(',')[0];
+  const preflight = origin => fetch(base + '/api/users/clerk-sync', {
+    method: 'OPTIONS',
+    headers: { Origin: origin, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'authorization,content-type' },
+  });
+  const allowed = await preflight(storefront);
+  assert.equal(allowed.status, 204);
+  assert.equal(allowed.headers.get('access-control-allow-origin'), storefront);
+  assert.match(allowed.headers.get('access-control-allow-headers'), /authorization/i);
+  const denied = await preflight('https://unlisted-storefront.example.invalid');
+  assert.equal(denied.headers.get('access-control-allow-origin'), null);
 });
 test('validation rejects unavailable products/options/quantities and caller prices/names/identities', async () => {
   for (const change of [b => { b.userId = 'test-other'; }, b => { b.items[0].price = 0; }, b => { b.items[0].name = 'forged'; }, b => { b.subtotal = 0; }, b => { b.items[0].quantity = 0; }, b => { b.items[0].quantity = 51; }, b => { b.items[0].options.size = 'fabricated'; }, b => { b.items[0].options.fit = 'fabricated'; }, b => { b.contact.phone = '0000000000'; }]) {
