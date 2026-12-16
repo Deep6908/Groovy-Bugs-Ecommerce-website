@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Copy, Link2, MessageCircle, Phone, X } from 'lucide-react';
 import { catalogTitle, itemPrice, optionLabel, totalsLabel } from '../services/catalogDisplay';
+import { errorMessage, orderAPI } from '../services/api';
 
 export const requestLabels = { submitted: 'Submitted', contacted: 'Contacted', confirmed: 'Confirmed', declined: 'Declined', cancelled: 'Cancelled' };
 export const notificationLabels = { unconfigured: 'Automatic sending off', pending: 'Pending', processing: 'Checking outcome', failed: 'Failed', unknown: 'Outcome uncertain', accepted: 'Accepted by provider', delivered: 'Delivered' };
@@ -33,6 +34,8 @@ function Timeline({ events, labels, viewer }) {
 
 export default function AdminRequestDetails({ order, headingRef, close, busy, feedback, onFeedback, saveStatus, download, retryWhatsApp, manual, viewer }) {
   const [note, setNote] = useState('');
+  const [claim, setClaim] = useState(null);
+  const [issuing, setIssuing] = useState(false);
   const notification = order.notification;
   const delivery = order.contractVersion === 2 ? order.delivery : order.shippingAddress;
   const street = [delivery?.address || delivery?.addressLine1, delivery?.addressLine2].filter(Boolean);
@@ -51,6 +54,13 @@ export default function AdminRequestDetails({ order, headingRef, close, busy, fe
     const link = new URL('/admin/orders', window.location.origin);
     link.searchParams.set('request', order._id);
     copy(link.href, 'Staff link');
+  };
+  const issueClaim = async () => {
+    setIssuing(true);
+    setClaim(null);
+    try { setClaim(await orderAPI.issueClaimCode(order._id, viewer)); }
+    catch (error) { onFeedback({ tone: 'error', title: 'Couldn’t create claim code', message: errorMessage(error) }); }
+    finally { setIssuing(false); }
   };
 
   return <article className="gb-staff-detail" aria-label="Request details">
@@ -139,6 +149,16 @@ export default function AdminRequestDetails({ order, headingRef, close, busy, fe
           <a href={'tel:' + order.contactPhone} className={button}><Phone size={16} aria-hidden="true" />Call customer</a>
           <a href={'https://wa.me/' + order.contactPhone.slice(1)} target="_blank" rel="noopener noreferrer" className={button}><MessageCircle size={16} aria-hidden="true" />Message customer on WhatsApp</a>
         </div>}
+        {order.canIssueGuestClaim && <details className="gb-staff-history">
+          <summary>Help a guest recover this request</summary>
+          <p>Confirm the customer against the original request conversation. Share the private code only with the checkout phone number on file.</p>
+          <button type="button" className={button} disabled={issuing} onClick={issueClaim}>{issuing ? 'Creating code…' : 'Create 24-hour claim code'}</button>
+          {claim && <div className="gb-request-reference">
+            <p>{claim.code}</p>
+            <p>Expires <StaffDate value={claim.expiresAt} /></p>
+            <button type="button" className={button} onClick={() => copy(claim.code, 'Claim code')}>Copy claim code</button>
+          </div>}
+        </details>}
       </section>
 
       <section className="gb-staff-detail-section" aria-labelledby="staff-detail-alerts">

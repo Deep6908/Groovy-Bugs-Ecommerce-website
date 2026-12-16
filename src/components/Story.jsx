@@ -38,6 +38,19 @@ export default function Story() {
         </div>
       </section>
 
+      <section className="gb-wrap gb-section" aria-labelledby="story-founder">
+        <div className="gb-story-founder">
+          <div>
+            <h2 id="story-founder">Founder’s Note</h2>
+            <blockquote>
+              <p>Groovy Bugz was made to tell a story, write a song, bring an old record to life with the idea of carrying it with us. We bring out what your mind thinks but can&apos;t somehow put it on the canvases.</p>
+            </blockquote>
+          </div>
+          <img src="/images/contact-merch-table.webp" width="720" height="960" loading="lazy" decoding="async"
+            alt="A Groovy Bugz team member in a Fleetwood Mac T-shirt behind a table of printed merch" />
+        </div>
+      </section>
+
       <section className="gb-wrap gb-section gb-story-stalls" aria-labelledby="story-stalls">
         <div className="gb-story-section-heading">
           <h2 id="story-stalls">The table in real life.</h2>

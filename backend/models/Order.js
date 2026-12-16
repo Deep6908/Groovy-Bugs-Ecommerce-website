@@ -119,11 +119,13 @@ const orderSchema = new mongoose.Schema({
   idempotencyKey: { type: String, select: false },
   contentHash: { type: String, select: false },
   guestAccessHash: { type: String, select: false },
+  guestClaim: { type: new mongoose.Schema({ hash: String, expiresAt: Date, issuedBy: String }, { _id: false }), select: false },
   contact: { name: String, phone: String, preferredMethod: String },
   delivery: { city: String, state: String, postalCode: String, address: String },
   pricing: { currency: { type: String, enum: ['INR'] }, indicativeSubtotal: Number, indicativeSubtotalMax: Number, hasQuotation: Boolean, finalPrice: { type: String, enum: ['to_be_confirmed'] }, shipping: { type: String, enum: ['to_be_confirmed'] } },
   requestStatus: { type: String, enum: ['submitted', 'contacted', 'confirmed', 'declined', 'cancelled'] },
   ownerEmailStatus: { type: String, enum: ['pending', 'accepted', 'failed', 'unknown'] },
+  ownerEmailAttemptedAt: { type: Date, select: false },
   notification: {
     status: { type: String, enum: ['unconfigured', 'pending', 'processing', 'accepted', 'delivered', 'failed', 'unknown'] },
     attempts: { type: Number, default: 0 },

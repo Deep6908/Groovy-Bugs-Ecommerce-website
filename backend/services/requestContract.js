@@ -1,9 +1,16 @@
 import { createHash } from 'node:crypto';
 import Product from '../models/Product.js';
-import { fields, text, phone, objectId, fail } from '../lib/validation.js';
+import { fields, text, phone, objectId, fail, HttpError } from '../lib/validation.js';
 import { catalogAsset, catalogSelection, readSelection } from './catalog.js';
+import { canCustomizeProduct, customRequestOnly, minimumRequestQuantity, requestUnitPrice } from '../../shared/requestPricing.js';
 
 export const publicAvailability = { isActive: { $ne: false }, inStock: true, upcoming: { $ne: true } };
+export const selectionKey = item => JSON.stringify([
+  String(item.product), item.variantId || [item.options?.size || '', item.options?.fit || ''],
+  item.mode || (item.customization?.text || item.customizationText ? 'custom' : 'original'),
+  item.customizationText ?? (typeof item.customization === 'string' ? item.customization : item.customization?.text) ?? '',
+  item.printText || '', item.preferredColor || '', [...(item.references || [])].sort(),
+]);
 export function validateInput(body) {
   fields(body, ['items', 'contact', 'delivery', 'notes']);
   if (!Array.isArray(body.items) || !body.items.length || body.items.length > 30) fail('Choose between 1 and 30 items');
@@ -39,14 +46,20 @@ export function validateOptions(product, options) {
 export function snapshot(product, item) {
   const custom = item.mode === 'custom' || !!(item.customization || item.printText || item.preferredColor || item.references?.length);
   if (item.mode === 'original' && custom) fail('Choose customization before adding design instructions');
-  if ((product.customizable === false || product.productType === 'badge') && custom) fail('This product cannot be customized');
+  if (custom && !canCustomizeProduct(product)) fail('This product is unavailable for customization');
+  if (!custom && customRequestOnly(product)) fail(`${product.name} is custom-only. Edit the selection to personalise it, or remove it from your cart.`);
+  if (!custom && product.inStock !== true) fail(`${product.name} is out of stock. Remove it from your cart to continue.`);
   if (product.designKind === 'custom-base' && !custom) fail('Describe your own design or attach a reference');
   if (custom && !item.customization && !item.printText && !item.references?.length) fail('Describe the idea or attach a reference image');
+  const minimumQuantity = minimumRequestQuantity(product, custom);
+  if (item.quantity < minimumQuantity) fail(`Choose at least ${minimumQuantity} for the custom ${product.name} selection.`, 422);
   if (product.productType) {
     const selection = catalogSelection(product, item);
+    const unitPrice = requestUnitPrice(product, custom);
+    if (unitPrice) Object.assign(selection, unitPrice, { pricingBasis: custom ? 'custom_request' : 'catalog_product' });
     const { price, priceMax, options, priceType } = selection;
     if (!['fixed', 'starting', 'range', 'quote'].includes(priceType) || (priceType !== 'quote' && (!Number.isFinite(price) || price < 0 || price > 1000000)) || (priceType === 'range' && (!Number.isFinite(priceMax) || priceMax < price || priceMax > 1000000))) fail('Catalog pricing needs staff review', 409);
-    return { ...selection, ...designSnapshot(product, item, custom), size: [options.fit, options.size].filter(Boolean).join(' / '),
+    return { ...selection, ...designSnapshot(product, item, custom), minimumQuantity, size: [options.fit, options.size].filter(Boolean).join(' / '),
       totalPrice: price === null ? null : price * item.quantity, totalPriceMax: priceMax === undefined ? undefined : priceMax * item.quantity };
   }
   if (item.variantId || Object.entries(item.options).some(([key, value]) => !['size', 'fit'].includes(key) && value)) fail('Invalid product options');
@@ -67,11 +80,27 @@ function designSnapshot(product, item, custom) {
     customization: item.customization, printText: item.printText, preferredColor: item.preferredColor, references: item.references,
     mode: custom ? 'custom' : 'original' };
 }
-export async function validatedSnapshots(input) {
-  const ids = [...new Set(input.items.map(i => i.productId))];
-  const products = await Product.find({ ...publicAvailability, _id: { $in: ids } }).lean();
-  if (products.length !== ids.length) fail('One or more products are unavailable');
-  return input.items.map(item => snapshot(products.find(p => String(p._id) === item.productId), item));
+export async function selectionResults(items) {
+  if (!items.length) return [];
+  const ids = [...new Set(items.map(i => i.productId))];
+  const products = await Product.find({ isActive: { $ne: false }, upcoming: { $ne: true }, _id: { $in: ids } }).lean();
+  const byId = new Map(products.map(product => [String(product._id), product]));
+  return items.map(item => {
+    try {
+      const product = byId.get(item.productId);
+      if (!product) fail('This product is unavailable. Remove it from your cart to continue.');
+      return { snapshot: snapshot(product, item) };
+    } catch (error) {
+      if (!(error instanceof HttpError)) throw error;
+      return { error };
+    }
+  });
+}
+export async function validatedSnapshots({ items }) {
+  return (await selectionResults(items)).map(result => {
+    if (result.error) throw result.error;
+    return result.snapshot;
+  });
 }
 export const transitions = {
   submitted: ['contacted', 'cancelled', 'declined'], contacted: ['confirmed', 'declined', 'cancelled'], confirmed: ['cancelled'], declined: [], cancelled: [],

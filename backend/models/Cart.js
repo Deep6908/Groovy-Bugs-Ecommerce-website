@@ -54,6 +54,7 @@ const addressSchema = new mongoose.Schema({
 const cartItemSchema = new mongoose.Schema({
   options: { size: String, fit: String, color: String, fabric: String, gsm: String, quality: String }, priceType: String, pricingBasis: String,
   variantId: String, mode: String, printText: String, preferredColor: String, references: [String], deliveryRule: String,
+  minimumQuantity: Number,
   priceMax: Number, totalPrice: Number, totalPriceMax: Number, designName: String, productType: String,
   customizationText: { type: String, maxlength: 500 },
   product: {
@@ -99,6 +100,8 @@ const cartItemSchema = new mongoose.Schema({
 
 const cartSchema = new mongoose.Schema({
   revision: { type: Number, default: 0 },
+  guestMerges: { type: [String], select: false },
+  referenceGrants: { type: [String], select: false },
   userId: {
     type: String, // Clerk user ID
     required: true,

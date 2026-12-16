@@ -10,6 +10,7 @@ import Cart from '../models/Cart.js';
 import Order from '../models/Order.js';
 import Product from '../models/Product.js';
 import User from '../models/User.js';
+import { requestLimitCollection, requestLimitIndex } from '../services/requestLimits.js';
 
 test('the Vercel handler recovers readiness and catalog access after losing its connection', async t => {
   const mongo = await MongoMemoryServer.create({
@@ -35,6 +36,7 @@ test('the Vercel handler recovers readiness and catalog access after losing its 
   assert.equal(initial.status, 200);
   await initial.json();
   await Promise.all([Order.createIndexes(), User.createIndexes(), Cart.createIndexes()]);
+  await requestLimitCollection().createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0, name: requestLimitIndex });
   await Product.create({ name: 'Synthetic tee', description: 'Test design', category: 'Tees', price: 500, image: '/images/logo.jpg', inventory: 7 });
 
   await mongoose.disconnect();

@@ -11,6 +11,13 @@ export function ownerEmailService({ env = process.env, sendRequest = fetch } = {
     origin?.protocol === 'https:' && origin.origin === staffOrigin);
 
   async function attempt(order) {
+    const claim = await Order.updateOne({ _id: order._id, ownerEmailStatus: 'pending', ownerEmailAttemptedAt: { $type: 'null' } },
+      { $set: { ownerEmailAttemptedAt: new Date() } });
+    if (!claim.modifiedCount) {
+      await Order.updateOne({ _id: order._id, ownerEmailStatus: 'pending', ownerEmailAttemptedAt: { $lt: new Date(Date.now() - 90000) } },
+        { $set: { ownerEmailStatus: 'unknown' } });
+      return;
+    }
     const reference = order.orderNumber;
     const staffUrl = new URL('/admin/orders', staffOrigin);
     staffUrl.searchParams.set('request', String(order._id));

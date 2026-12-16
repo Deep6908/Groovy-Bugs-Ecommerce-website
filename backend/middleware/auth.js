@@ -1,6 +1,6 @@
 import { createClerkClient, verifyToken } from '@clerk/backend';
 import User from '../models/User.js';
-import { asyncRoute, fail } from '../lib/validation.js';
+import { asyncRoute, fail, phone } from '../lib/validation.js';
 
 async function bounded(task) {
   let timer;
@@ -30,18 +30,29 @@ export function createAuth({ verify = async token => {
     req.user = user; next();
   });
   const optional = asyncRoute(async (req, res, next) => {
-    if (!req.headers.authorization) return next();
+    if (!Object.hasOwn(req.headers, 'authorization')) return next();
     await new Promise((resolve, reject) => identity(req, res, error => error ? reject(error) : resolve()));
     await new Promise((resolve, reject) => localUser(req, res, error => error ? reject(error) : resolve()));
     next();
   });
+  const providerUser = async subject => {
+    let provider;
+    try { provider = await getIdentity(subject); } catch { fail('Identity service unavailable', 503); }
+    if (provider?.id !== subject) fail('Identity mismatch', 401);
+    return provider;
+  };
+  const ownsVerifiedPhone = async (subject, expected) => {
+    const provider = await providerUser(subject);
+    return (provider.phoneNumbers || []).some(entry => {
+      if (entry.verification?.status !== 'verified') return false;
+      try { return phone(entry.phoneNumber) === expected; } catch { return false; }
+    });
+  };
   const provision = async subject => {
     if (!await User.collection.indexExists('clerkId_1') || !await User.collection.indexExists('email_1')) fail('Account storage is not ready', 503);
     let user = await User.findOne({ clerkId: subject }).select('-password');
     if (user) { if (!user.isActive) fail('Account is deactivated', 403); return user; }
-    let provider;
-    try { provider = await getIdentity(subject); } catch { fail('Identity service unavailable', 503); }
-    if (provider.id !== subject) fail('Identity mismatch', 401);
+    const provider = await providerUser(subject);
     const primary = provider.emailAddresses?.find(entry => entry.id === provider.primaryEmailAddressId && entry.verification?.status === 'verified');
     if (!primary?.emailAddress) fail('A verified primary email is required', 422);
     try {
@@ -57,7 +68,7 @@ export function createAuth({ verify = async token => {
     if (!user.isActive) fail('Account is deactivated', 403);
     return user;
   };
-  return { identity, localUser, optional, provision };
+  return { identity, localUser, optional, provision, ownsVerifiedPhone };
 }
 const auth = createAuth();
 export const requireIdentity = (req, res, next) => (req.app.locals.auth || auth).identity(req, res, next);

@@ -3,8 +3,9 @@ import Product from '../models/Product.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import { fields, text, objectId, pageQuery, literalRegex, fail, asyncRoute } from '../lib/validation.js';
 import { publicAvailability } from '../services/requestContract.js';
-import { catalogTypes, optionKeys, publicCatalog, requiresOptions } from '../services/catalog.js';
+import { catalogTypes, customizableCatalog, optionKeys, publicCatalog, requiresOptions } from '../services/catalog.js';
 import { posterTypes, publicProductType, toteTypes } from '../../shared/catalogTypes.js';
+import { canCustomizeProduct, customRequestOnly, madeToOrderTypes, requestUnitPrice } from '../../shared/requestPricing.js';
 const router = express.Router();
 const categories = ['Posters', 'Tees', 'Tote Bags', 'Accessories', 'Pouch Bags', 'Crop Tops'];
 const mutationFields = ['name', 'description', 'price', 'priceType', 'category', 'image', 'featured', 'inStock', 'isActive', 'upcoming', 'customizable', 'sizes'];
@@ -33,6 +34,21 @@ function productInput(body, partial) {
 }
 const browseOnly = { designKind: { $ne: 'custom-base' } };
 const posterBrowsePlacements = new Set(['designs', 'original', 'favorites', 'new']);
+const publicPrice = product => {
+  const price = requestUnitPrice(product, customRequestOnly(product) && canCustomizeProduct(product));
+  return price ? { ...product, ...price } : product;
+};
+const displayedCatalogPrice = { $switch: {
+  branches: madeToOrderTypes.map(productType => ({
+    case: { $eq: ['$productType', productType] },
+    then: { $cond: [
+      { $and: [{ $ne: [{ $ifNull: ['$inStock', false] }, true] }, { $ne: ['$customizable', false] }, { $ne: ['$upcoming', true] }] },
+      requestUnitPrice({ productType }, true).price,
+      requestUnitPrice({ productType }, false).price,
+    ] },
+  })),
+  default: '$price',
+} };
 function catalogScope({ category, type }) {
   const filter = {};
   if (category) {
@@ -55,10 +71,15 @@ router.get('/', asyncRoute(async (req, res) => {
     filter.$and = [{ $or: [{ name: search }, { designName: search }] }];
   }
   if (req.query.tag && req.query.tag !== 'premium') filter.collectionTags = text(req.query.tag, 'collection', 60);
-  for (const key of ['minPrice', 'maxPrice']) if (req.query[key] !== undefined) { const amount = Number(req.query[key]); if (!Number.isFinite(amount) || amount < 0) fail('Invalid price filter'); filter.priceType = { $ne: 'quote' }; filter.price ||= {}; filter.price[key === 'minPrice' ? '$gte' : '$lte'] = amount; }
+  for (const key of ['minPrice', 'maxPrice']) if (req.query[key] !== undefined) {
+    const amount = Number(req.query[key]);
+    if (!Number.isFinite(amount) || amount < 0) fail('Invalid price filter');
+    filter.priceType = { $ne: 'quote' };
+    (filter.$and ||= []).push({ $expr: { [key === 'minPrice' ? '$gte' : '$lte']: [displayedCatalogPrice, amount] } });
+  }
   if (req.query.customizable === 'true' || req.query.placement === 'custom') {
-    filter.customizable = { $ne: false }; filter.inStock = true; filter.upcoming = { $ne: true };
-    (filter.$and ||= []).push({ productType: { $ne: 'badge' } });
+    delete filter.inStock;
+    (filter.$and ||= []).push(customizableCatalog);
   }
   const options = {};
   for (const key of optionKeys.filter(key => ['color', 'fabric', 'gsm', 'quality'].includes(key))) if (req.query[key]) options[key] = text(req.query[key], key, 60);
@@ -85,12 +106,12 @@ router.get('/', asyncRoute(async (req, res) => {
       { $facet: { products: [{ $sort: sorting }, { $skip: skip }, { $limit: limit }], count: [{ $count: 'total' }] } },
     ]);
     const total = result.count[0]?.total ?? 0;
-    return res.json({ products: result.products, pagination: { currentPage: page, totalPages: Math.ceil(total / limit), totalProducts: total } });
+    return res.json({ products: result.products.map(publicPrice), pagination: { currentPage: page, totalPages: Math.ceil(total / limit), totalProducts: total } });
   }
   const [products, total] = await Promise.all([Product.find(filter).select('-reviews').sort(sorting).skip(skip).limit(limit).lean(), Product.countDocuments(filter)]);
-  res.json({ products, pagination: { currentPage: page, totalPages: Math.ceil(total / limit), totalProducts: total } });
+  res.json({ products: products.map(publicPrice), pagination: { currentPage: page, totalPages: Math.ceil(total / limit), totalProducts: total } });
 }));
-router.get('/featured', asyncRoute(async (req, res) => res.json(await Product.find({ ...publicAvailability, ...browseOnly, featured: true }).select('-reviews').sort({ displayOrder: 1, _id: 1 }).limit(10).lean())));
+router.get('/featured', asyncRoute(async (req, res) => res.json((await Product.find({ ...publicAvailability, ...browseOnly, featured: true }).select('-reviews').sort({ displayOrder: 1, _id: 1 }).limit(10).lean()).map(publicPrice))));
 router.get('/facets', asyncRoute(async (req, res) => {
   fields(req.query, ['category', 'type']);
   const { category, type } = req.query;
@@ -100,7 +121,7 @@ router.get('/facets', asyncRoute(async (req, res) => {
   const paths = { type: 'productType', tag: 'collectionTags', color: 'variants.color', fabric: 'variants.fabric', gsm: 'variants.gsm', quality: 'variants.quality' };
   const [values, customizable] = await Promise.all([
     Promise.all(Object.entries(paths).map(async ([key, path]) => [key, (await Product.distinct(path, key === 'type' ? byCategory : query)).filter(Boolean).sort()])),
-    Product.exists({ ...browseOnly, ...scope, ...publicAvailability, customizable: { $ne: false }, $nor: [{ productType: 'badge' }] }),
+    Product.exists({ ...browseOnly, ...scope, isActive: { $ne: false }, $and: [customizableCatalog] }),
   ]);
   const facets = Object.fromEntries(values);
   facets.type = [...new Set(facets.type.map(publicProductType))];
@@ -109,11 +130,30 @@ router.get('/facets', asyncRoute(async (req, res) => {
 }));
 router.get('/category/:category', asyncRoute(async (req, res) => {
   if (!categories.includes(req.params.category)) fail('Invalid category');
-  res.json(await Product.find({ ...publicAvailability, category: req.params.category }).select('-reviews').limit(100).lean());
+  res.json((await Product.find({ ...publicAvailability, category: req.params.category }).select('-reviews').limit(100).lean()).map(publicPrice));
 }));
 router.get('/admin/all', requireAuth, requireAdmin, asyncRoute(async (req, res) => {
-  const { page, limit, skip } = pageQuery(req.query);
-  const [products, total] = await Promise.all([Product.find({}).select('-reviews').sort({ createdAt: -1, _id: -1 }).skip(skip).limit(limit).lean(), Product.countDocuments({})]);
+  const { page, limit, skip } = pageQuery(req.query, ['search', 'category', 'availability']);
+  const filter = {};
+  if (req.query.category) {
+    if (!categories.includes(req.query.category)) fail('Invalid category');
+    filter.category = req.query.category;
+  }
+  if (req.query.search) {
+    const search = literalRegex(text(req.query.search, 'search', 100));
+    filter.$or = ['name', 'designName', 'catalogKey', 'seo.slug'].map(field => ({ [field]: search }));
+  }
+  const availability = {
+    available: publicAvailability,
+    unavailable: { isActive: { $ne: false }, upcoming: { $ne: true }, inStock: { $ne: true } },
+    upcoming: { isActive: { $ne: false }, upcoming: true },
+    disabled: { isActive: false },
+  };
+  if (req.query.availability) {
+    if (typeof req.query.availability !== 'string' || !Object.hasOwn(availability, req.query.availability)) fail('Invalid availability');
+    Object.assign(filter, availability[req.query.availability]);
+  }
+  const [products, total] = await Promise.all([Product.find(filter).select('-reviews').sort({ createdAt: -1, _id: -1 }).skip(skip).limit(limit).lean(), Product.countDocuments(filter)]);
   res.json({ products, pagination: { currentPage: page, totalPages: Math.ceil(total / limit), totalProducts: total } });
 }));
 router.get('/:id', asyncRoute(async (req, res) => {
@@ -125,9 +165,9 @@ router.get('/:id', asyncRoute(async (req, res) => {
     const siblings = await Product.find({ ...publicCatalog, ...browseOnly, upcoming: { $ne: true }, designKey: product.designKey,
       productType: { $in: posterTypes.filter(type => type !== product.productType) } }).select('-reviews').sort({ displayOrder: 1, _id: 1 }).limit(1).lean();
     const posterFormats = [product, ...siblings].sort((left, right) => posterTypes.indexOf(left.productType) - posterTypes.indexOf(right.productType));
-    return res.json({ ...product, posterFormats });
+    return res.json({ ...publicPrice(product), posterFormats: posterFormats.map(publicPrice) });
   }
-  res.json(product);
+  res.json(publicPrice(product));
 }));
 router.post('/', requireAuth, requireAdmin, asyncRoute(async (req, res) => res.status(201).json({ product: await Product.create(productInput(req.body, false)) })));
 router.put('/:id', requireAuth, requireAdmin, asyncRoute(async (req, res) => {

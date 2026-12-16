@@ -35,8 +35,7 @@ test('account counts, filters, search, sorting, pagination, details and ownershi
   await expect(page.locator('.gb-member-request-link')).toHaveCount(1);
   await expect(page.locator('.gb-member-request-copy')).toContainText('2 items');
   const full = orders[0].orderNumber;
-  const short = 'GB-' + new Date(orders[0].createdAt).getFullYear() + '-' + full.slice(-8).toUpperCase();
-  for (const query of [short, full, 'BROWSER SYNTHETIC']) {
+  for (const query of [full, 'BROWSER SYNTHETIC']) {
     await page.getByLabel('Search your requests').fill(query);
     await expect(page.locator('.gb-member-request-link')).toHaveCount(1);
   }
@@ -46,14 +45,14 @@ test('account counts, filters, search, sorting, pagination, details and ownershi
   await page.getByLabel('Sort requests').selectOption('oldest');
   await expect(page.locator('.gb-member-request-link').first()).toHaveAttribute('href', '/profile?request=' + orders[0]._id);
   await page.locator('.gb-member-request-link').first().click();
-  await expect(main.getByRole('heading', { name: 'Request ' + short })).toBeVisible();
+  await expect(main.getByRole('heading', { name: 'Request ' + full })).toBeVisible();
   await expect(main.getByText('Quantity 2', { exact: false })).toBeVisible();
   const whatsapp = main.getByRole('link', { name: 'Chat on WhatsApp' });
   await expect(whatsapp).toHaveAttribute('href', /wa.me/);
   const enquiry = new URL(await whatsapp.getAttribute('href'));
   expect(`${enquiry.origin}${enquiry.pathname}`).toBe('https://wa.me/919876543210');
   expect(enquiry.searchParams.get('text')).toBe(`Hi Groovy Bugz! I’d like to ask about my order request.\n\nRequest reference: ${full}\n\nMy enquiry:`);
-  for (const [token, code] of [['other', 403], ['', 401], ['expired', 401]]) {
+  for (const [token, code] of [['other', 404], ['', 401], ['expired', 401]]) {
     expect((await request.get(api + '/api/orders/' + orders[0]._id, { headers: token ? { Authorization: 'Bearer ' + token } : {} })).status()).toBe(code);
   }
   expect((await request.get(api + '/api/orders/user/test-other', { headers: { Authorization: 'Bearer customer' } })).status()).toBe(403);
@@ -156,6 +155,17 @@ test('account responsive layouts at nine widths and new request navigation', asy
       await page.getByRole('button', { name: 'Filters', exact: true }).click();
     }
     if ([320, 390, 768, 1440].includes(width)) await page.screenshot({ path: testInfo.outputPath('account-' + width + '.png'), fullPage: true });
+    const guestRequest = page.getByText('Add a guest request', { exact: true });
+    await guestRequest.click();
+    const addRequest = page.getByRole('button', { name: 'Add to My Requests', exact: true });
+    await addRequest.focus();
+    const totalRequests = page.getByRole('button', { name: 'Total requests 1', exact: true });
+    await expect.poll(async () => {
+      const [button, total] = await Promise.all([addRequest.boundingBox(), totalRequests.boundingBox()]);
+      return total.y - (button.y + button.height);
+    }).toBeGreaterThanOrEqual(16);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await guestRequest.click();
     await card.click();
     await expect(page.getByRole('heading', { name: /^Request GB-/ })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);

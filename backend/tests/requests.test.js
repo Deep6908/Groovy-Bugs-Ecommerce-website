@@ -22,13 +22,15 @@ import { resendTransport } from '../services/resend.js';
 import { publicAvailability } from '../services/requestContract.js';
 import { referenceService } from '../services/references.js';
 import { prepareManifest } from '../services/catalogManifest.js';
+import { requestLimitCollection, requestLimitIndex } from '../services/requestLimits.js';
 let mongo, server, base, app, customer, other, product, sends;
 const secret = 'synthetic-test-secret-32-characters-only';
 const emailEnv = { RESEND_API_KEY: 'synthetic-api-key', OWNER_EMAIL_FROM: 'sender@example.invalid', OWNER_EMAIL_TO: 'team@example.invalid', STAFF_ORIGIN: 'https://store.example.invalid' };
 const identity = {
   verify: async token => { if (!['customer', 'other', 'admin', 'new', 'disabled', 'conflict'].includes(token)) throw Error('invalid'); return { sub: `test-${token}`, sid: 'test-session' }; },
   getIdentity: async sub => ({ id: sub, primaryEmailAddressId: 'primary', firstName: '', lastName: null,
-    emailAddresses: [{ id: 'primary', emailAddress: sub === 'test-conflict' ? 'customer@example.invalid' : `${sub}@example.invalid`, verification: { status: 'verified' } }] }),
+    emailAddresses: [{ id: 'primary', emailAddress: sub === 'test-conflict' ? 'customer@example.invalid' : `${sub}@example.invalid`, verification: { status: 'verified' } }],
+    phoneNumbers: [{ phoneNumber: '+919876543210', verification: { status: sub === 'test-customer' ? 'verified' : 'unverified' } }] }),
 };
 async function start(notification) {
   app = createApp({ identity, requestSecret: secret, disableRateLimit: true, configurationCheck: () => [], notification: notification ?? { ownerNumber: '' }, ownerEmail: { env: {} } });
@@ -61,6 +63,7 @@ before(async () => {
   const uri = mongo.getUri(); assert.match(uri, /^mongodb:\/\/127\.0\.0\.1:/);
   await mongoose.connect(uri, { dbName: 'groovy_disposable_tests', autoIndex: false });
   await Promise.all([User.createIndexes(), Product.createIndexes(), Cart.createIndexes(), Order.createIndexes()]);
+  await requestLimitCollection().createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0, name: requestLimitIndex });
   await start();
 });
 after(async () => { if (server) await new Promise(resolve => server.close(resolve)); await mongoose.disconnect(); if (mongo) await mongo.stop(); });
@@ -207,7 +210,7 @@ test('durable idempotency handles duplicates, mismatched content and lost-respon
   body.notes = 'Different'; assert.equal((await submit(body, key)).status, 409);
   assert.equal((await submit(payload(), key)).body.request._id, order._id);
   assert.equal((await Product.findById(product._id)).inventory, 7); assert.equal((await User.findById(customer._id)).totalSpent, 0);
-  assert.equal((await call(`/api/orders/${order._id}`, { token: 'other' })).status, 403);
+  assert.equal((await call(`/api/orders/${order._id}`, { token: 'other' })).status, 404);
   assert.equal((await call(`/api/orders/${order._id}`)).status, 401);
   assert.equal((await call(`/api/orders/${order._id}`, { token: 'customer' })).status, 200);
 });
@@ -219,8 +222,108 @@ test('guest ownership/access is server-controlled, token scoped and never clears
   assert.equal((await call(`/api/orders/${id}`)).status, 401);
   assert.equal((await call(`/api/orders/${id}`, { headers: { 'X-Request-Token': token } })).status, 200);
   const second = await submit(payload(), randomUUID(), null, { 'X-Guest-Token': guest });
-  assert.equal((await call(`/api/orders/${second.body.request._id}`, { headers: { 'X-Request-Token': token } })).status, 401);
+  assert.equal((await call(`/api/orders/${second.body.request._id}`, { headers: { 'X-Request-Token': token } })).status, 404);
   assert.equal((await Order.findById(id)).userId, null); assert.equal(await Cart.countDocuments({ userId: 'test-other' }), 1);
+});
+test('claiming a saved guest request requires its secret and a provider-verified matching phone', async () => {
+  const guest = (await call('/api/orders/guest-session', { method: 'POST', body: {} })).body.guestToken;
+  const key = randomUUID();
+  const extra = { 'X-Guest-Token': guest };
+  assert.equal((await submit(payload(), key, 'expired', extra)).status, 401);
+  assert.equal((await submit(payload(), key, null, { ...extra, Authorization: '' })).status, 401);
+  assert.equal(await Order.countDocuments(), 0);
+  const saved = await submit(payload(), key, null, extra);
+  const { _id, orderNumber } = saved.body.request;
+  const claim = (token, code = saved.body.requestToken) => call(`/api/orders/${_id}/claim`, {
+    method: 'POST', token, body: {}, headers: { 'X-Request-Token': code },
+  });
+  await User.updateOne({ clerkId: 'test-other' }, { $set: { phone: payload().contact.phone } });
+  assert.equal((await claim('other')).status, 403);
+  assert.equal((await claim('customer', 'wrong')).status, 404);
+  assert.equal((await claim(null)).status, 401);
+  assert.equal((await call(`/api/orders/${_id}`, { token: 'other', headers: { 'X-Request-Token': saved.body.requestToken } })).status, 404);
+  const claims = await Promise.all([claim('customer'), claim('customer')]);
+  assert(claims.every(result => result.status === 200 && result.body.order.orderNumber === orderNumber));
+  assert.equal((await call('/api/orders/user/test-customer', { token: 'customer' })).body.orders[0]._id, _id);
+  assert.equal((await call('/api/orders/user/test-other', { token: 'other' })).body.orders.length, 0);
+  assert.equal((await claim('other')).status, 404);
+  assert.equal((await call(`/api/orders/${_id}`, { headers: { 'X-Request-Token': saved.body.requestToken } })).status, 404);
+  assert.equal((await submit(payload(), key, null, extra)).status, 404);
+});
+test('cart merge is atomic and replay-safe, combines identical quantities and refuses to drop overflow', async () => {
+  const [item] = payload().items;
+  const cart = '/api/cart/test-customer';
+  const update = await call(cart, { method: 'PUT', token: 'customer', body: { items: [item], revision: 0 } });
+  assert.equal(update.status, 200);
+  const transfer = { mergeKey: randomUUID(), items: [item, { ...item, options: { ...item.options, fit: 'Oversized Fit' } }] };
+  const merge = (body, token = 'customer') => call(cart + '/guest-merge', { method: 'POST', token, body });
+  assert.equal((await merge(transfer, 'other')).status, 403);
+  const results = await Promise.all([merge(transfer), merge(transfer)]);
+  assert(results.every(result => result.status === 200));
+  const [combined, different] = results[1].body.cart.items;
+  assert.equal(combined.quantity, 4);
+  assert.equal(combined.totalPrice, 2200);
+  assert.equal(different.quantity, 2);
+  assert.equal((await merge({ mergeKey: randomUUID(), items: [{ ...item, quantity: 50 }] })).status, 422);
+  assert.equal((await call(cart, { token: 'customer' })).body.cart.revision, 2);
+  assert.equal((await submit({ ...payload(), items: [item, item] })).status, 400);
+});
+test('staff recovery gives a legacy guest a temporary claim code without enabling tracking', async () => {
+  const legacy = await Order.collection.insertOne({ orderNumber: 'LEGACY-GUEST-RECOVERY-01', userId: null,
+    shippingAddress: { phone: '98765 43210' }, items: [{ name: 'Historical item', quantity: 1 }] });
+  const id = legacy.insertedId.toString();
+  const issue = token => call(`/api/orders/${id}/claim-code`, { method: 'POST', token, body: {} });
+  const claim = code => call(`/api/orders/${id}/claim`, { method: 'POST', token: 'customer', body: {}, headers: { 'X-Request-Token': code } });
+  assert.equal((await issue('customer')).status, 403);
+  const issued = await issue('admin');
+  assert.equal(issued.status, 201);
+  const token = issued.body.code.split('.')[1];
+  assert.equal((await call(`/api/orders/${id}`, { headers: { 'X-Request-Token': token } })).status, 404);
+  await Order.updateOne({ _id: legacy.insertedId }, { $set: { 'guestClaim.expiresAt': new Date(0) } });
+  assert.equal((await claim(token)).status, 404);
+  const replacement = (await issue('admin')).body.code.split('.')[1];
+  assert.equal((await claim(token)).status, 404);
+  const result = await claim(replacement);
+  assert.equal(result.status, 200);
+  assert.equal(result.body.order.orderNumber, 'LEGACY-GUEST-RECOVERY-01');
+  assert.equal(result.body.order.guestClaim, undefined);
+  assert.equal((await issue('admin')).status, 404);
+});
+test('cart merge transfers private custom reference access only to the destination account', async () => withPrivateDirectory(async directory => {
+  const original = app.locals.references;
+  const references = app.locals.references = referenceService({ directory, bucket: '' });
+  try {
+    const guestToken = (await call('/api/orders/guest-session', { method: 'POST', body: {} })).body.guestToken;
+    const png = await sharp({ create: { width: 10, height: 10, channels: 3, background: 'red' } }).png().toBuffer();
+    const reference = await references.store(png, 'image/png', app.locals.access.scope(guestToken));
+    const body = payload();
+    body.items[0].references = [reference];
+    const path = '/api/cart/test-customer/guest-merge';
+    const transfer = { items: body.items, mergeKey: randomUUID() };
+    const merge = token => call(path, { method: 'POST', token: 'customer', body: transfer, headers: { 'X-Guest-Token': token } });
+    assert.equal((await submit(body)).status, 422);
+    assert.equal((await merge(app.locals.access.issueGuest())).status, 422);
+    assert.equal((await merge(guestToken)).status, 200);
+    assert.equal((await submit(body, randomUUID(), 'other')).status, 422);
+    assert.equal((await submit(body)).status, 201);
+  } finally { app.locals.references = original; }
+}));
+test('guest rate limits are shared across app instances and disregard untrusted proxy headers', async () => {
+  await requestLimitCollection().deleteMany({});
+  const makeServer = () => createApp({ requestSecret: secret }).listen(0, '127.0.0.1');
+  const servers = [makeServer(), makeServer()];
+  try {
+    await Promise.all(servers.map(listener => new Promise(resolve => listener.once('listening', resolve))));
+    const statuses = [];
+    for (let attempt = 0; attempt <= 20; attempt++) {
+      const { port } = servers[attempt % 2].address();
+      const response = await fetch(`http://127.0.0.1:${port}/api/orders/guest-session`, { method: 'POST', body: '{}',
+        headers: { 'Content-Type': 'application/json', 'X-Vercel-Forwarded-For': `192.0.2.${attempt + 1}` } });
+      statuses.push(response.status);
+      await response.body.cancel();
+    }
+    assert.deepEqual(statuses, [...Array(20).fill(200), 429]);
+  } finally { await Promise.all(servers.map(listener => new Promise(resolve => listener.close(resolve)))); }
 });
 test('availability mutations are allowlisted and desired-state updates are idempotent', async () => {
   assert.equal((await call(`/api/products/${product._id}`, { method: 'PUT', token: 'admin', body: { $set: { inStock: false } } })).status, 400);
@@ -236,6 +339,32 @@ test('availability mutations are allowlisted and desired-state updates are idemp
   assert.equal(detail.body.inStock, false);
   assert.equal((await call(`/api/products/${product._id}/stock`, { method: 'PATCH', token: 'admin', body: { inStock: true } })).body.inStock, true);
   assert.equal((await submit()).status, 201);
+});
+test('admin product search and filters scope counts and pagination across the full catalog', async () => {
+  const tee = await createCurated();
+  const common = { description: 'Fixture product', price: 75, image: '/images/logo.jpg' };
+  const [upcoming, disabled, unavailable] = await Product.create([
+    { ...common, name: 'Filter target upcoming', category: 'Posters', upcoming: true, inStock: false },
+    { ...common, name: 'Filter target disabled', category: 'Posters', upcoming: true, isActive: false },
+    { ...common, name: 'Filter target unavailable', category: 'Posters', inStock: false },
+  ]);
+  const list = (params, token = 'admin') => call('/api/products/admin/all?' + new URLSearchParams(params), { token });
+  const scoped = { search: 'FILTER TARGET', category: 'Posters', limit: '1' };
+  const second = await list({ ...scoped, page: '2' });
+  assert.deepEqual(second.body.pagination, { currentPage: 2, totalPages: 3, totalProducts: 3 });
+  assert.equal(second.body.products.length, 1);
+  const available = await list({ category: 'Tees', availability: 'available', search: tee.catalogKey });
+  assert.deepEqual(available.body.products.map(item => item._id), [String(tee._id)]);
+  assert.equal((await list({ search: tee.designName })).body.pagination.totalProducts, 1);
+  for (const [availability, product] of Object.entries({ upcoming, disabled, unavailable })) {
+    const filtered = await list({ ...scoped, availability });
+    assert.deepEqual(filtered.body.products.map(item => item._id), [String(product._id)]);
+    assert.equal(filtered.body.pagination.totalProducts, 1);
+  }
+  assert.equal((await list({ search: '.*' })).body.pagination.totalProducts, 0);
+  assert.equal((await list({ category: 'other' })).status, 400);
+  assert.equal((await list({ availability: 'other' })).status, 400);
+  assert.equal((await list(scoped, 'customer')).status, 403);
 });
 test('approved option combinations and price ranges are enforced and follow the saved design snapshot', async () => {
   const tee = await createCurated();
@@ -279,9 +408,9 @@ test('a tote design offers both quality tiers with their own prices', async () =
 
 test('poster designs are grouped before pagination and detail links resolve public formats', async () => {
   const poster = { designKey: 'poster-riff', designName: 'Poster Riff', name: 'Poster Riff', variants: [] };
-  const a4 = await createCurated({ ...poster, slug: 'poster-riff-a4', catalogKey: 'poster-riff-a4', productType: 'a4-poster', priceType: 'range', price: 50, priceMax: 60 });
+  const a4 = await createCurated({ ...poster, slug: 'poster-riff-a4', catalogKey: 'poster-riff-a4', productType: 'a4-poster', priceType: 'fixed', price: 50, priceMax: undefined });
   const large = await createCurated({ ...poster, slug: 'poster-riff-large', catalogKey: 'poster-riff-large', productType: 'large-poster', priceType: 'fixed', price: 75, priceMax: undefined });
-  await createCurated({ ...poster, designKey: 'other-poster', slug: 'other-poster', catalogKey: 'other-poster', productType: 'a4-poster', priceType: 'range', price: 50, priceMax: 60 });
+  await createCurated({ ...poster, designKey: 'other-poster', slug: 'other-poster', catalogKey: 'other-poster', productType: 'a4-poster', priceType: 'fixed', price: 50, priceMax: undefined });
   const query = '/api/products?category=Posters&placement=designs&limit=1';
   const [first, second] = await Promise.all([call(query), call(query + '&page=2')]);
   assert.equal(first.status, 200);
@@ -313,27 +442,92 @@ test('badge, upcoming and Kolkata policies survive direct HTTP across the cart a
   assert.equal((await call(`/api/products/${bottle._id}/stock`, { method: 'PATCH', token: 'admin', body: { inStock: true } })).status, 409);
   assert.equal((await submit(bottleOrder)).status, 400); assert.equal((await cart(bottleOrder.items)).status, 400);
   const address = 'Synthetic delivery address';
-  assert.equal((await submit(curatedPayload(poster, {}, { city: 'Mumbai', address }))).status, 422);
-  assert.equal((await submit(curatedPayload(poster, {}, { address, postalCode: '700001' }))).status, 422);
-  assert.equal((await submit(curatedPayload(poster, {}, { city: 'Kolkata' }))).status, 422);
+  const custom = { mode: 'custom', customization: 'Move the title', quantity: 2 };
+  assert.equal((await submit(curatedPayload(poster, {}, { city: 'Kolkata', address }))).status, 400);
+  assert.equal((await submit(curatedPayload(poster, custom, { city: 'Mumbai', address }))).status, 422);
+  assert.equal((await submit(curatedPayload(poster, custom, { address, postalCode: '700001' }))).status, 422);
+  assert.equal((await submit(curatedPayload(poster, custom, { city: 'Kolkata' }))).status, 422);
   assert.equal(await Order.countDocuments({}), 0);
   for (const city of ['Kolkata', 'Calcutta', 'কলকাতা']) {
-    const saved = await submit(curatedPayload(poster, {}, { city, address }));
+    const saved = await submit(curatedPayload(poster, custom, { city, address }));
     assert.equal(saved.status, 201); assert.equal(saved.body.request.items[0].price, 75);
   }
+});
+
+test('stock and custom prices are authoritative and custom posters and MDF keychains require two units', async () => {
+  const delivery = { city: 'Kolkata', address: 'Synthetic address' };
+  const cases = [
+    ['a4-poster', 50, 60], ['mdf-keychain', 60, 75], ['large-poster', 75, 75],
+  ];
+  for (const [type, stockPrice, customPrice] of cases) {
+    const product = await createCurated({ productType: type, catalogKey: type, slug: type, variants: [], priceType: undefined, price: undefined, priceMax: undefined });
+    const original = curatedPayload(product, { quantity: 1, mode: 'original' }, delivery);
+    const custom = curatedPayload(product, { quantity: 1, mode: 'custom', customization: 'Change the text' }, delivery);
+    const stocked = await submit(original);
+    if (type === 'large-poster') assert.equal(stocked.status, 400);
+    else assert.equal(stocked.body.request.items[0].price, stockPrice);
+    assert.equal((await submit(custom)).status, 422);
+    custom.items[0].quantity = 2;
+    assert.equal((await submit(custom)).body.request.items[0].price, customPrice);
+
+    await Product.updateOne({ _id: product._id }, { $set: { inStock: false } });
+    assert.equal((await submit(original)).status, 400);
+    custom.items[0].quantity = 1;
+    assert.equal((await submit(custom)).status, 422);
+    const cartUrl = '/api/cart/test-customer';
+    const { revision } = (await call(cartUrl, { token: 'customer' })).body.cart;
+    const setCart = () => call(cartUrl, { method: 'PUT', token: 'customer', body: { items: custom.items, revision } });
+    assert.equal((await setCart()).status, 422);
+    custom.items[0].quantity = 2;
+    const cart = (await setCart()).body.cart.items[0];
+    assert.equal(cart.minimumQuantity, 2);
+    assert.equal(cart.totalPrice, 2 * customPrice);
+    const guest = (await call('/api/orders/guest-session', { method: 'POST', body: {} })).body.guestToken;
+    const saved = await submit(custom, randomUUID(), null, { 'X-Guest-Token': guest });
+    assert.equal(saved.body.request.pricing.indicativeSubtotal, 2 * customPrice);
+    assert.equal(saved.body.request.items[0].priceType, 'fixed');
+    const listing = await call(`/api/products?type=${type}&customizable=true`);
+    assert.equal(listing.body.products[0].price, customPrice);
+    assert.equal((await call(`/api/products?type=${type}&customizable=true&maxPrice=${customPrice - 1}`)).body.products.length, 0);
+    await Product.updateOne({ _id: product._id }, { $set: { isActive: false } });
+    assert.equal((await submit(custom)).status, 400);
+  }
+});
+
+test('an outdated signed-in cart selection can be retained during an unrelated edit and cannot be submitted', async () => {
+  const original = await createCurated({ productType: 'a4-poster', name: 'Saved A4 Poster', variants: [], priceType: 'fixed', price: 50, priceMax: undefined });
+  const large = await createCurated({ productType: 'large-poster', name: 'New large poster', catalogKey: 'new-large-poster', slug: 'new-large-poster', variants: [], priceType: 'fixed', price: 75, priceMax: undefined });
+  const cartUrl = '/api/cart/test-customer';
+  const put = (items, revision) => call(cartUrl, { method: 'PUT', token: 'customer', body: { items, revision } });
+  const stale = { productId: String(original._id), mode: 'original', quantity: 1 };
+  const custom = { productId: String(large._id), mode: 'custom', customization: 'Add a caption', quantity: 2 };
+  assert.equal((await put([stale], 0)).status, 200);
+  await Product.updateOne({ _id: original._id }, { $set: { inStock: false } });
+  const saved = await put([stale, custom], 1);
+  assert.equal(saved.status, 200);
+  assert.match(saved.body.cart.items[0].issue, /Saved A4 Poster is custom-only/u);
+  assert.equal(saved.body.cart.items[1].issue, undefined);
+  const reloaded = await call(cartUrl, { token: 'customer' });
+  assert.match(reloaded.body.cart.items[0].issue, /Saved A4 Poster/u);
+  assert.equal((await put([{ ...stale, quantity: 2 }, custom], 2)).status, 400);
+  assert.equal((await put([stale, stale, custom], 2)).status, 400);
+  const delivery = { city: 'Kolkata', address: 'Synthetic address' };
+  assert.match((await submit({ ...payload(), items: [stale, custom], delivery })).body.message, /Saved A4 Poster/u);
+  assert.equal((await put([custom], 2)).status, 200);
+  assert.equal((await submit({ ...payload(), items: [custom], delivery })).status, 201);
 });
 
 test('catalog price defaults use confirmed tiers and leave polo starting prices explicit', () => {
   const noPrice = { priceType: undefined, price: undefined, priceMax: undefined };
   const [tee] = prepareManifest({ products: [curated({ ...noPrice, variants: [{ key: 'white-l-220', size: 'L', color: 'White', gsm: '220' }] })] });
-  assert.equal(tee.variants[0].price, 1000); assert.equal(tee.variants[0].priceMax, 1050);
-  assert.equal(tee.price, 1000); assert.equal(tee.priceMax, 1050);
+  assert.equal(tee.variants[0].price, 850); assert.equal(tee.variants[0].priceMax, 1000);
+  assert.equal(tee.price, 850); assert.equal(tee.priceMax, 1000);
   const polo = curated({ ...noPrice, productType: 'polo-tee', variants: [{ key: 'navy-m-loop', size: 'M', color: 'Navy', fabric: 'Loop Knit', gsm: '200' }] });
   assert.throws(() => prepareManifest({ products: [polo] }), /Set the product price/u);
   assert.throws(() => prepareManifest({ products: [{ ...polo, priceType: 'quote' }] }), /Polos use a starting price/u);
   assert.equal(prepareManifest({ products: [{ ...polo, priceType: 'starting', price: 800 }] })[0].price, 800);
   const [metal] = prepareManifest({ products: [curated({ ...noPrice, productType: 'metal-keychain', variants: [] })] });
-  assert.equal(metal.price, 290);
+  assert.equal(metal.price, 300);
 });
 
 test('custom bases require a brief and persist quote-only selections without a zero or customer-supplied price', async () => {

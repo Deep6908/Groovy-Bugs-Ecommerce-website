@@ -21,12 +21,10 @@ export function CatalogSkeleton() {
 
 export function ProductSkeleton() {
   return <div className="gb-product-layout gb-product-ready">
-    <div className="gb-product-title gb-skeleton-lines gb-skeleton-product-title" aria-hidden="true">
-      <SkeletonLine width="32%" /><SkeletonLine width="82%" size="title" />
-    </div>
-    <div className="gb-config-price gb-skeleton-lines" aria-hidden="true"><SkeletonLine width="52%" size="label" /><SkeletonLine width="42%" /></div>
     <div className="gb-gallery"><div className="gb-gallery-main gb-skeleton-photo"><VinylLoading>Loading product…</VinylLoading></div></div>
     <div className="gb-product-information gb-skeleton-lines" aria-hidden="true">
+      <SkeletonLine width="32%" /><SkeletonLine width="82%" size="title" />
+      <SkeletonLine width="52%" size="label" /><SkeletonLine width="42%" />
       <SkeletonLine width="42%" size="label" />
       <div className="gb-option-list">{[0, 1, 2, 3, 4].map(index => <SkeletonLine key={index} width="2.75rem" size="field" />)}</div>
       <SkeletonLine size="field" /><SkeletonLine size="field" /><SkeletonLine width="10rem" size="field" />

@@ -8,7 +8,7 @@ let app;
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   if (req.url?.split('?')[0] === '/api/health') { res.statusCode = 200; res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify({ status: 'alive' })); }
-  try { await ensureConnection(); app ||= createApp(); }
+  try { await ensureConnection(); app ||= createApp({ vercelProxy: process.env.VERCEL === '1' }); }
   catch { res.statusCode = 503; res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify({ message: 'Service temporarily unavailable' })); }
   return app(req, res);
 }

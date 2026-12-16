@@ -27,7 +27,7 @@ function withDefaultPrice(value, fallback) {
 }
 
 const totePrices = new Map([['regular cotton', [350, 400]], ['standard', [350, 400]], ['premium cotton', [450, 500]], ['premium', [450, 500]]]);
-const oversizedPrices = new Map([['180', [850, 900]], ['220', [1000, 1050]]]);
+const oversizedPrices = new Map([['180', [850, 900]], ['220', catalogTypes['oversized-tee'].slice(3)]]);
 
 export function prepareManifest(value) {
   fields(value, ['products']);

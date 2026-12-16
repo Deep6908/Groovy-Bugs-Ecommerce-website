@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
-import { useCart } from '../context/CartContext';
+import { cartItemIssue, useCart } from '../context/CartContext';
 import { useAccount } from '../context/AccountContext';
 import { catalogTitle, itemPrice, optionLabel, totalsLabel } from '../services/catalogDisplay';
 import RequestForm from './RequestForm';
@@ -12,6 +12,7 @@ import { FormSkeleton, RecordSkeletons, SkeletonLine } from './LoadingSkeletons'
 function CartItem({ item, cart, identity, review }) {
   const title = catalogTitle(item, true);
   const options = optionLabel(item.options) || item.size;
+  const issue = cartItemIssue(item);
   return <article className="gb-cart-item">
     <div className="gb-cart-item-main">
       {item.image && <img className="gb-cart-thumbnail" src={item.image} loading="lazy" alt="" />}
@@ -19,6 +20,8 @@ function CartItem({ item, cart, identity, review }) {
         <h2>{title}</h2>
         {options && <p className="gb-muted">{options}</p>}
         <p className="gb-cart-item-price">{itemPrice(item)}</p>
+        {item.minimumQuantity > 1 && <p className="gb-muted">Minimum {item.minimumQuantity} per design</p>}
+        {issue && <p className="gb-error">{issue}</p>}
         {review && <p className="gb-cart-line-count">Quantity: {item.quantity}</p>}
         {item.deliveryRule === 'kolkata' && <p className="gb-cart-delivery">Kolkata delivery only</p>}
         {item.mode === 'custom' && <div className="gb-cart-custom">
@@ -32,7 +35,7 @@ function CartItem({ item, cart, identity, review }) {
     </div>
     {!review && <div className="gb-cart-item-actions">
       <div className="gb-cart-stepper" role="group" aria-label={`Quantity for ${title}`}>
-        <button aria-label={`Decrease ${title}`} disabled={item.quantity <= 1} onClick={() => cart.updateQuantity(item.cartId, -1).catch(() => {})}>−</button>
+        <button aria-label={`Decrease ${title}`} disabled={item.quantity <= (item.minimumQuantity || 1)} onClick={() => cart.updateQuantity(item.cartId, -1).catch(() => {})}>−</button>
         <span>Quantity: {item.quantity}</span>
         <button aria-label={`Increase ${title}`} disabled={item.quantity >= 50} onClick={() => cart.updateQuantity(item.cartId, 1).catch(() => {})}>+</button>
       </div>
@@ -51,6 +54,7 @@ export default function CartPage({ review = false }) {
   const heading = useRef(null);
   const detailsHeading = useRef(null);
   const hasItems = cart.cart.length > 0;
+  const hasIssues = cart.cart.some(cartItemIssue);
   const focusDetails = review && state?.focusRequest;
   useEffect(() => {
     if (!focusDetails) {
@@ -86,6 +90,7 @@ export default function CartPage({ review = false }) {
     </header>
     {account.status === 'error' && <p role="alert">{account.error} <button className="gb-text-link" onClick={account.retry}>Retry account</button></p>}
     {cart.error && account.status !== 'error' && <p role="alert">{cart.error} <button className="gb-text-link" onClick={cart.reload}>Reload cart</button></p>}
+    {cart.mergeError && <p role="alert">Your guest selections are still saved. {cart.mergeError} <button className="gb-text-link" onClick={cart.reload}>Retry moving selections</button></p>}
     {!cart.loading && !cart.error && !hasItems && <div className="gb-empty">Your cart is empty. <Link className="gb-text-link" to="/shop">Explore designs</Link></div>}
     <div className={waitingForCart || hasItems ? 'gb-cart-layout' : undefined}>
       {waitingForCart && <section className="gb-loading-panel gb-cart-loading" aria-label="Selected items">
@@ -105,7 +110,9 @@ export default function CartPage({ review = false }) {
           ? review && <div className="gb-account-panel"><h2>Contact and delivery</h2><FormSkeleton fields={3} /></div>
           : <RequestForm key={account.identity} visible={review} draftWhileLoading={waitingForCart} headingRef={detailsHeading} />}
         {hasItems && review && <details className="gb-product-notes gb-review-policy"><summary>Why are orders prepaid?</summary><PolicyVideo topic="prepaid" /></details>}
-        {hasItems && !review && <Link className="gb-button" to="/cart/review" state={{ focusRequest: true }}>Continue to request <ArrowRight size={17} aria-hidden="true" /></Link>}
+        {hasItems && !review && (hasIssues
+          ? <p className="gb-error" role="status">Update or remove the marked selections to continue.</p>
+          : <Link className="gb-button" to="/cart/review" state={{ focusRequest: true }}>Continue to request <ArrowRight size={17} aria-hidden="true" /></Link>)}
       </div>
     </div>
   </main>;
