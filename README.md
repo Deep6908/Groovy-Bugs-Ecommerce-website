@@ -37,6 +37,12 @@ npm run build
 
 Review changes on a Vercel Preview before merging to `main` for Production. Keep Preview and Production environment variables scoped separately. After deployment, check the catalog and `/api/ready`, then verify sign-in and the request flow in the intended environment.
 
+The Clerk Core 3 release uses the existing `VITE_CLERK_PUBLISHABLE_KEY` at build time and `CLERK_SECRET_KEY` at API runtime. Confirm that both Production values belong to the same Clerk production instance and that Production `FRONTEND_URL` includes the exact storefront origin `https://www.groovybugz.in` without a trailing slash. The API uses that allowlist for CORS and Clerk JWT authorized parties. Keep development and preview credentials and origins scoped to their own environments.
+
+If `VITE_API_BASE_URL` points to a separate API origin, verify that its host forwards `OPTIONS` to the API and that a preflight with the Production storefront origin allows the `Authorization` header. Also check a signed-in request to `/api/auth/me` on the deployed storefront to validate the production key pair and token origin.
+
+Deploy the storefront and API together from the updated workspace lockfile on Node 22. After the production deploy, open `/sign-up` in a fresh browser and compare `window.Clerk.version` with the production minimum in Clerk Dashboard → Protect → Protections. Clerk's default minimum is `6.42.3`. With the existing protection enabled, exercise a sign-up and email verification with a controlled inbox, then confirm sign-in, reload, session refresh, sign-out and account synchronization. Check that a guest cart survives sign-in and merges, and that authenticated API calls succeed only for the permitted account or staff role. [Clerk minimum-version protection](https://clerk.com/docs/guides/protect/protections/require-minimum-clerkjs-version)
+
 Before deploying the checkout lifecycle changes, run `npm run prepare:indexes --workspace backend -- --confirmed-target` against the intended MongoDB database. This adds the TTL index for shared request rate limits. Existing requests and references require no backfill. Keep `REQUEST_TOKEN_SECRET` stable across releases so guest submissions can recover using their original scope.
 
 Enable phone verification in the Clerk instance while keeping the existing email registration flow. Customers can add and verify their checkout number in Clerk's profile settings before claiming a past request. [Clerk phone verification setup](https://clerk.com/docs/guides/development/custom-flows/account-updates/add-phone)

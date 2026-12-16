@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { useClerk } from '@clerk/clerk-react';
+import { useClerk } from '@clerk/react';
 import { useNavigate } from 'react-router-dom';
 import { useAccount } from '../context/AccountContext';
 import { errorMessage, orderAPI } from '../services/api';

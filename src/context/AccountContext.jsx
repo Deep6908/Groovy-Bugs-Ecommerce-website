@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useLayoutEffect, useState } from 'react';
-import { useAuth } from '@clerk/clerk-react';
+import { useAuth } from '@clerk/react';
 import { setTokenGetter, userAPI, errorMessage } from '../services/api';
 const AccountContext = createContext();
 export const useAccount = () => useContext(AccountContext);

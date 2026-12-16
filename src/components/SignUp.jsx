@@ -1,5 +1,5 @@
 import React from 'react';
-import { SignUp as ClerkSignUp } from '@clerk/clerk-react';
+import { SignUp as ClerkSignUp } from '@clerk/react';
 import AuthPage from './AuthPage';
 import { useSearchParams } from 'react-router-dom';
 import { authLink, authReturn } from '../services/authReturn';

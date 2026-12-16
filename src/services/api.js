@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { ClerkOfflineError } from '@clerk/react/errors';
 import { adminProductAvailability } from './catalogDisplay';
 const api = axios.create({ baseURL: import.meta.env.VITE_API_BASE_URL || '', timeout: 20000, headers: { 'Content-Type': 'application/json' } });
 let session = { getter: null, userId: null, generation: 0 };
@@ -8,7 +9,10 @@ api.interceptors.request.use(async config => {
   if (config.expectedUser !== undefined && current.userId !== config.expectedUser) throw new axios.CanceledError('Account changed');
   if (!config.publicCall) {
     let token;
-    try { token = await current.getter?.(); } catch { /* Surface session failure without sending an anonymous request. */ }
+    try { token = await current.getter?.(); } catch (error) {
+      if (current.generation !== session.generation) throw new axios.CanceledError('Account changed');
+      if (ClerkOfflineError.is(error)) throw new axios.AxiosError('You’re offline. Reconnect and try again.', 'SESSION_OFFLINE');
+    }
     if (current.generation !== session.generation) throw new axios.CanceledError('Account changed');
     if (!token) throw new axios.AxiosError('Sign in again to continue with your account.', 'SESSION_REQUIRED');
     config.headers.Authorization = `Bearer ${token}`;
@@ -20,7 +24,7 @@ api.interceptors.response.use(response => {
   return response;
 });
 export const sessionFailed = error => error?.code === 'SESSION_REQUIRED' || error?.response?.status === 401;
-export const errorMessage = error => error?.response?.data?.message || (error?.code === 'SESSION_REQUIRED' ? error.message : error?.code === 'ECONNABORTED' ? 'The response timed out. Please retry.' : 'Service unavailable. Please retry.');
+export const errorMessage = error => error?.response?.data?.message || (['SESSION_REQUIRED', 'SESSION_OFFLINE'].includes(error?.code) ? error.message : error?.code === 'ECONNABORTED' ? 'The response timed out. Please retry.' : 'Service unavailable. Please retry.');
 
 async function filterLegacyAdminProducts(load, { search, category, availability, page = 1, limit = 20 }) {
   const phrase = search?.trim().toLowerCase();
