@@ -30,7 +30,7 @@ export function notificationService({ transport, ownerNumber = process.env.OWNER
   const sender = destination ? transport ?? createMetaWhatsAppTransport() ?? unconfiguredTransport : unconfiguredTransport;
   const setupRequired = process.env.WHATSAPP_TRANSPORT === 'meta' && !sender.configured;
   const manualUrl = order => destination ? `https://wa.me/${destination.slice(1)}?text=${encodeURIComponent(ownerMessage(order, staffOrigin))}` : null;
-  const attempt = async (id, actor) => {
+  const attempt = async (id, actor, initialOnly = false) => {
     let order = await Order.findById(id);
     if (!order || order.contractVersion !== 2) fail('Request not found', 404);
     if (!sender.configured) return order; // Explicitly unconfigured; no fabricated send.
@@ -44,10 +44,11 @@ export function notificationService({ transport, ownerNumber = process.env.OWNER
     }
     const attemptId = randomUUID();
     order = await Order.findOneAndUpdate({ _id: id, contractVersion: 2, 'notification.attempts': { $lt: 3 },
-      $or: [{ 'notification.status': 'pending' }, { 'notification.status': 'unconfigured' },
+      $or: initialOnly ? [{ 'notification.status': 'pending' }] : [{ 'notification.status': 'pending' }, { 'notification.status': 'unconfigured' },
         { 'notification.status': 'failed', 'notification.retryable': true, 'notification.nextAttemptAt': { $lte: new Date() } }],
     }, { $set: { 'notification.status': 'processing', 'notification.attemptId': attemptId, 'notification.attemptedAt': new Date(), 'notification.retryable': false },
       $inc: { 'notification.attempts': 1 }, $push: { 'notification.history': { status: 'processing', timestamp: new Date(), actor } } }, { new: true });
+    if (!order && initialOnly) return Order.findById(id);
     if (!order) fail('Notification is not eligible for retry; refresh its state', 409);
     let result;
     let timer;

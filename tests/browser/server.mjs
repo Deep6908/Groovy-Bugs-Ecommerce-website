@@ -19,7 +19,8 @@ let outcome = { status: 'failed', retryable: true, code: 'temporary_unavailable'
 const directory = await mkdtemp(path.join(tmpdir(), 'groovy-browser-references-'));
 const app = createApp({ identity: { verify: async token => {
   if (!['customer', 'other', 'admin'].includes(token)) throw Error('invalid'); return { sub: `test-${token}`, sid: 'test-session' };
-} }, requestSecret: 'browser-test-only-secret-32-characters', configurationCheck: () => [], disableRateLimit: true,
+}, getIdentity: async id => ({ id, phoneNumbers: [{ phoneNumber: '+919876543210', verification: { status: id === 'test-customer' ? 'verified' : 'unverified' } }] }),
+}, requestSecret: 'browser-test-only-secret-32-characters', configurationCheck: () => [], disableRateLimit: true,
 referenceStorage: { directory, bucket: '' },
 contactMail: {
   env: { RESEND_API_KEY: 'browser-test-key', OWNER_EMAIL_FROM: 'sender@example.invalid' },
@@ -62,6 +63,8 @@ host.post('/__test/showcase', async (req, res) => {
     ] },
     { ...common, name: 'Synthetic Released Badge', designName: 'Synthetic Released Badge', catalogKey: 'browser-badge', slug: 'browser-badge', productType: 'badge', priceType: 'fixed', price: 30, priceMax: null, customizable: false },
     { ...common, name: 'Synthetic Large Poster', designName: 'Synthetic Large Poster', catalogKey: 'browser-poster', slug: 'browser-poster', productType: 'large-poster', priceType: 'fixed', price: 75, priceMax: null },
+    ...(req.query.withKeychain === 'true' ? [{ ...common, name: 'Synthetic MDF Keychain', designName: 'Synthetic MDF Keychain', catalogKey: 'browser-keychain', slug: 'browser-keychain',
+      productType: 'mdf-keychain', priceType: 'fixed', price: 60, priceMax: null }] : []),
     { ...common, name: 'Synthetic Record Tote', designName: 'Synthetic Record Tote', catalogKey: 'browser-tote', slug: 'browser-tote', productType: 'tote', price: 350, priceMax: 500, variants: [
       { key: 'standard-natural', quality: 'Standard', color: 'Natural', priceType: 'range', price: 350, priceMax: 400 },
       { key: 'premium-black', quality: 'Premium', color: 'Black', priceType: 'range', price: 450, priceMax: 500 },

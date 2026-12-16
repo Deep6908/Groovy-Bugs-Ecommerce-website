@@ -1,11 +1,15 @@
 import { fail, fields, integer, text } from '../lib/validation.js';
 import { toteTypes } from '../../shared/catalogTypes.js';
+import { madeToOrderTypes } from '../../shared/requestPricing.js';
 export { catalogTypes } from '../../shared/catalogTypes.js';
 export const poloFabrics = ['Polyester', 'Loop Knit', 'Cotton Loop Knit', 'Cooltee', 'Bio-Washed Cotton', 'Cotton Lycra'];
 export const priceTypes = ['fixed', 'starting', 'range', 'quote'];
 export const optionKeys = ['size', 'fit', 'color', 'fabric', 'gsm', 'quality'];
 export const requiresOptions = productType => ['oversized-tee', 'regular-tee', 'crop-top', 'polo-tee', ...toteTypes].includes(productType);
-export const publicCatalog = { isActive: { $ne: false }, $or: [{ inStock: true }, { upcoming: true }, { designKind: 'showcase' }, { inStock: false, designKind: { $ne: 'custom-base' } }] };
+export const publicCatalog = { isActive: { $ne: false }, $or: [{ inStock: true }, { upcoming: true }, { designKind: 'showcase' },
+  { inStock: false, designKind: { $ne: 'custom-base' } }, { productType: { $in: madeToOrderTypes }, customizable: { $ne: false } }] };
+export const customizableCatalog = { customizable: { $ne: false }, upcoming: { $ne: true }, productType: { $ne: 'badge' },
+  $or: [{ inStock: true }, { productType: { $in: madeToOrderTypes } }] };
 export const catalogAsset = value => typeof value === 'string' && (/^\/images\/[\w./ -]+$/u.test(value) && !value.includes('..') || /^https:\/\/[a-z\d.-]+\/[\w./%~-]+$/iu.test(value));
 
 export function readSelection(item) {

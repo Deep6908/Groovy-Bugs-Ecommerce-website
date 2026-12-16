@@ -1,3 +1,4 @@
+import { canCustomizeProduct, requestUnitPrice } from '../../shared/requestPricing';
 const inr = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2, minimumFractionDigits: 0 });
 export const rupees = amount => inr.format(amount);
 export function itemPrice({ price, priceType, priceMax }) {
@@ -27,8 +28,14 @@ export function catalogTitle(product, full = false) {
   return (match ? title.replace(...match) : title)?.replace('13 ? 19-inch Poster', '13 × 19-inch Poster');
 }
 export const optionLabel = options => [options?.fit, options?.size === '13 ? 19 in' ? '13 × 19 in' : options?.size, options?.color, options?.fabric, options?.gsm && `${options.gsm} GSM`, options?.quality].filter(Boolean).join(' · ');
-export const choicePrice = (product, variant) => ({ price: variant?.price ?? product.price, priceType: variant?.priceType || product.priceType, priceMax: variant?.priceMax ?? product.priceMax });
-export const canCustomize = product => product.customizable !== false && product.productType !== 'badge' && !product.upcoming && product.inStock;
+export const choicePrice = (product, variant, custom = false) => requestUnitPrice(product, custom) ||
+  { price: variant?.price ?? product.price, priceType: variant?.priceType || product.priceType, priceMax: variant?.priceMax ?? product.priceMax };
+export const canCustomize = canCustomizeProduct;
+export function adminProductAvailability(product) {
+  if (product.isActive === false) return 'disabled';
+  if (product.upcoming === true) return 'upcoming';
+  return product.inStock === true ? 'available' : 'unavailable';
+}
 
 const variantFields = [['quality', 'Quality'], ['fit', 'Fit'], ['fabric', 'Fabric'], ['gsm', 'Fabric weight'], ['size', 'Size'], ['color', 'Colour']];
 const valuesFor = (variants, key) => [...new Set(variants.map(variant => String(variant[key] ?? '')))];

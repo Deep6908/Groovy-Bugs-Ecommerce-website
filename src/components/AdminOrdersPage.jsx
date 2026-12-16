@@ -1,17 +1,32 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ChevronRight, RefreshCw } from 'lucide-react';
+import { ChevronRight, ImageOff, RefreshCw } from 'lucide-react';
 import { useAccount } from '../context/AccountContext';
 import { orderAPI, productAPI, referenceAPI, errorMessage } from '../services/api';
-import { catalogTitle, itemPrice, totalsLabel } from '../services/catalogDisplay';
+import { adminProductAvailability, canCustomize, catalogTitle, choicePrice, itemPrice, totalsLabel } from '../services/catalogDisplay';
+import { customRequestOnly } from '../../shared/requestPricing';
 import { notificationLabel } from './OrderConfirmationPage';
 import { toast } from 'react-toastify';
 import { VinylLoading } from './GrooveBug';
 import { RecordSkeletons } from './LoadingSkeletons';
+import CatalogPhoto from './CatalogPhoto';
 import AdminRequestDetails, { StaffDate, RequestStatus, requestLabels, notificationLabels, emailLabels } from './AdminRequestDetails';
+import { catalogTypes } from '../../shared/catalogTypes';
 const panel = 'gb-staff-panel';
 const button = 'gb-button gb-outline';
 const defaultFilters = { search: '', status: '', notification: '', emailAlert: '', page: 1 };
+const defaultProductFilters = { search: '', category: '', availability: '', page: 1 };
+const productCategories = [...new Set(Object.values(catalogTypes).map(([category]) => category))].sort();
+const productStatuses = { available: 'Accepting requests', unavailable: 'Unavailable', upcoming: 'Upcoming', disabled: 'Disabled' };
+
+function ProductThumbnail({ src, alt }) {
+  const [broken, setBroken] = useState(false);
+  return <div className="gb-staff-product-photo">
+    {src && !broken
+      ? <CatalogPhoto src={src} sizes="(max-width: 480px) 64px, 88px" alt={alt} loading="lazy" decoding="async" onError={() => setBroken(true)} />
+      : <span><ImageOff size={20} aria-hidden="true" />No photo</span>}
+  </div>;
+}
 
 export function StaffLoading() {
   return <main id="main-content" tabIndex={-1} className="gb-wrap gb-section gb-staff">
@@ -25,7 +40,8 @@ export default function AdminOrdersPage() {
   const account = useAccount(); const [query] = useSearchParams();
   const [tab, setTab] = useState('orders'); const [searchDraft, setSearchDraft] = useState('');
   const [filters, setFilters] = useState(defaultFilters);
-  const [productPage, setProductPage] = useState(1);
+  const [productSearchDraft, setProductSearchDraft] = useState('');
+  const [productFilters, setProductFilters] = useState(defaultProductFilters);
   const [result, setResult] = useState(null);
   const [selected, setSelected] = useState(null); const [manual, setManual] = useState(null);
   const [detailState, setDetailState] = useState(null);
@@ -35,7 +51,7 @@ export default function AdminOrdersPage() {
   const detailDialog = useRef(null);
   const detailHeading = useRef(null);
   const isOrders = tab === 'orders';
-  const viewKey = JSON.stringify([tab, isOrders ? filters : productPage]);
+  const viewKey = JSON.stringify([tab, isOrders ? filters : productFilters]);
   const currentResult = result?.key === viewKey ? result.value : null;
   const data = isOrders ? currentResult : null;
   const products = isOrders ? null : currentResult;
@@ -45,12 +61,20 @@ export default function AdminOrdersPage() {
   useEffect(() => {
     const controller = new AbortController(); setError(''); setLoading(true);
     if (account.user?.role !== 'admin') return () => controller.abort();
-    const request = tab === 'orders' ? orderAPI.getAll({ ...filters, limit: 20 }, controller.signal) : productAPI.getAllAdmin({ page: productPage, limit: 20 }, controller.signal);
-    request.then(value => { if (!controller.signal.aborted) setResult({ key: viewKey, value }); })
+    const request = tab === 'orders' ? orderAPI.getAll({ ...filters, limit: 20 }, controller.signal) : productAPI.getAllAdmin({ ...productFilters, limit: 20 }, controller.signal);
+    request.then(value => {
+      if (controller.signal.aborted) return;
+      const lastPage = Math.max(1, value.pagination?.totalPages || 0);
+      if (tab === 'inventory' && productFilters.page > lastPage) {
+        setProductFilters(current => current === productFilters ? { ...current, page: lastPage } : current);
+        return;
+      }
+      setResult({ key: viewKey, value });
+    })
       .catch(failure => { if (!controller.signal.aborted) setError(errorMessage(failure)); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [account.identity, account.user?.role, tab, filters, productPage, refresh, viewKey]);
+  }, [account.identity, account.user?.role, tab, filters, productFilters, refresh, viewKey]);
   const detail = useCallback(async (id, fromList = false) => {
     detailRequest.current?.abort();
     setSelected(null); setManual(null); setDetailFeedback(null); setDetailState(id ? { id, loading: true, fromList } : null);
@@ -126,12 +150,14 @@ export default function AdminOrdersPage() {
     }
   };
   const filter = (key, value) => setFilters(old => ({ ...old, [key]: value, page: 1 }));
+  const filterProducts = (key, value) => setProductFilters(old => ({ ...old, [key]: value, page: 1 }));
   if (account.user?.role !== 'admin') return null;
   const pagination = (tab === 'orders' ? data : products)?.pagination;
-  const page = tab === 'orders' ? filters.page : productPage;
-  const setPage = value => tab === 'orders' ? setFilters(old => ({ ...old, page: value })) : setProductPage(value);
+  const page = tab === 'orders' ? filters.page : productFilters.page;
+  const setPage = value => (isOrders ? setFilters : setProductFilters)(old => ({ ...old, page: value }));
   const resultCount = isOrders ? pagination?.totalOrders : pagination?.totalProducts;
   const filtered = Boolean(filters.search || filters.status || filters.notification || filters.emailAlert);
+  const productsFiltered = Boolean(productFilters.search || productFilters.category || productFilters.availability);
   const clearFilters = () => {
     setSearchDraft('');
     setFilters(defaultFilters);
@@ -187,6 +213,36 @@ export default function AdminOrdersPage() {
       </div>}
       {filtered && <button type="button" className="gb-text-link gb-staff-clear" onClick={clearFilters}>Clear filters</button>}
     </form>}
+    {!isOrders && <form className="gb-staff-filters" aria-label="Find products" onSubmit={event => { event.preventDefault(); filterProducts('search', productSearchDraft.trim()); }}>
+      <div className="gb-staff-search">
+        <label htmlFor="staff-product-search">Search products</label>
+        <div>
+          <input id="staff-product-search" type="search" maxLength={100} placeholder="Name, design or catalog key" value={productSearchDraft} onChange={event => {
+            setProductSearchDraft(event.target.value);
+            if (!event.target.value.trim() && productFilters.search) filterProducts('search', '');
+          }} />
+          <button className="gb-button">Search</button>
+        </div>
+      </div>
+      <div className="gb-staff-field">
+        <label htmlFor="staff-product-category">Category</label>
+        <select id="staff-product-category" value={productFilters.category} onChange={event => filterProducts('category', event.target.value)}>
+          <option value="">All categories</option>
+          {productCategories.map(category => <option key={category}>{category}</option>)}
+        </select>
+      </div>
+      <div className="gb-staff-field">
+        <label htmlFor="staff-product-availability">Availability</label>
+        <select id="staff-product-availability" value={productFilters.availability} onChange={event => filterProducts('availability', event.target.value)}>
+          <option value="">All availability</option>
+          {Object.entries(productStatuses).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
+        </select>
+      </div>
+      {productsFiltered && <button type="button" className="gb-text-link gb-staff-clear" onClick={() => {
+        setProductSearchDraft('');
+        setProductFilters(defaultProductFilters);
+      }}>Clear filters</button>}
+    </form>}
     {error && !detailOpen && <div className="gb-staff-notice" role="alert"><p>{error}</p><button className="gb-text-link" onClick={reload}>Reload dashboard</button></div>}
     {isOrders && detailState?.loading && !detailState.fromList && <VinylLoading compact>Loading request details…</VinylLoading>}
     {isOrders && detailState?.error && <div className="gb-staff-notice" role="alert"><p>{detailState.error}</p><button type="button" className="gb-text-link" onClick={() => detail(detailState.id, detailState.fromList)}>Retry request details</button><button type="button" className="gb-text-link" onClick={() => detail(null)}>Dismiss</button></div>}
@@ -237,22 +293,28 @@ export default function AdminOrdersPage() {
         {detailState?.loading && detailState.id === order._id ? 'Opening request…' : 'View request'}<ChevronRight size={16} aria-hidden="true" />
       </button>
     </article>)}
-    {!isOrders && !loading && !error && products?.products.length === 0 && <p className={panel}>No products found.</p>}
+    {!isOrders && !loading && !error && products?.products.length === 0 && <p className={panel}>{productsFiltered ? 'No products match these filters.' : 'No products found.'}</p>}
     {!isOrders && products?.products.map(product => {
       const locked = product.isActive === false || product.upcoming;
-      const availability = product.isActive === false ? 'Disabled' : product.upcoming ? 'Upcoming' : product.inStock ? 'Accepting requests' : 'Unavailable';
+      const availability = adminProductAvailability(product);
+      const customOnly = customRequestOnly(product) && canCustomize(product);
+      const stockOnlyToggle = canCustomize({ ...product, inStock: false });
       const name = catalogTitle(product, true);
       const changeAvailability = () => action(() => productAPI.setAvailability(product._id, !product.inStock), value => {
         if (value.productId !== product._id || value.inStock !== !product.inStock) throw new Error('Availability update was not acknowledged');
+        if (stockOnlyToggle) return { tone: 'success', title: value.inStock ? 'Marked in stock' : 'Marked out of stock',
+          message: value.inStock ? name : `${name} still accepts custom requests.` };
         return { tone: 'success', title: value.inStock ? 'Requests reopened' : 'Requests paused', message: `${name} ${value.inStock ? 'is accepting new requests.' : 'now appears as out of stock.'}` };
       }, `Couldn’t update availability for ${name}`);
       return <article className={panel + ' gb-staff-row gb-staff-product'} key={product._id}>
+        <ProductThumbnail key={product.image} src={product.image} alt={product.imageAlt || name} />
         <div>
           <h2>{name}</h2>
-          <p className="gb-staff-status" data-status={locked ? undefined : product.inStock ? 'available' : 'paused'}>{availability}</p>
-          <p className="gb-muted">{itemPrice(product)}</p>
+          <p className="gb-staff-status" data-status={locked ? undefined : product.inStock ? 'available' : 'paused'}>{customOnly ? 'Custom requests only' : productStatuses[availability]}</p>
+          <p className="gb-muted">{[product.category, itemPrice(choicePrice(product, undefined, customOnly))].filter(Boolean).join(' · ')}</p>
         </div>
-        {!locked && <button className={button} disabled={busy} onClick={changeAvailability}>{product.inStock ? 'Set unavailable' : 'Allow requests'}</button>}
+        {!locked && <button className={button} disabled={busy} onClick={changeAvailability}>{stockOnlyToggle
+          ? product.inStock ? 'Mark out of stock' : 'Mark in stock' : product.inStock ? 'Set unavailable' : 'Allow requests'}</button>}
       </article>;
     })}
     {pagination?.totalPages > 1 && <nav className="gb-staff-pagination" aria-label="Pagination">

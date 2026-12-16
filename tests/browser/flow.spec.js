@@ -8,6 +8,94 @@ test.beforeEach(async ({ request, page, context }) => {
   const result = await request.post('http://127.0.0.1:5299/__test/reset'); productId = (await result.json()).productId;
 });
 test.afterEach(() => expect(pageErrors).toEqual([]));
+test('guest selections merge on sign-in and an unavailable token preserves the account checkout', async ({ page, request }) => {
+  const api = 'http://127.0.0.1:5299/api';
+  const headers = { Authorization: 'Bearer customer' };
+  const item = { productId, quantity: 2, options: { size: 'M', fit: 'Regular Fit' } };
+  expect((await request.put(api + '/cart/test-customer', { headers, data: { revision: 0, items: [item] } })).ok()).toBeTruthy();
+  expect((await request.post(api + '/users/profile-details', { headers, data: { firstName: 'Returning shopper', phone: '+919876543210' } })).ok()).toBeTruthy();
+  await page.goto(`/product/${productId}`);
+  await page.getByLabel('Size', { exact: true }).selectOption('M');
+  await page.getByRole('button', { name: /Add to cart/i }).click();
+  await expect(page.getByRole('link', { name: 'View cart', exact: true })).toBeVisible();
+  await page.goto('/cart/review');
+  await expect(page.getByText('Quantity: 1')).toBeVisible();
+  await expect(page.getByRole('main').getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/sign-in?returnTo=%2Fcart%2Freview');
+  await page.route('**/api/cart/test-customer/guest-merge', async route => {
+    const response = await route.fetch();
+    expect(response.ok()).toBeTruthy();
+    await route.abort('failed');
+  }, { times: 1 });
+  await page.getByRole('button', { name: 'Test identity customer', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('Your guest selections are still saved');
+  await page.getByRole('button', { name: 'Retry moving selections' }).click();
+  await expect(page.getByText('Quantity: 3')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Retry moving selections' })).toHaveCount(0);
+  await expect(page.getByLabel('Your name', { exact: true })).toHaveValue('Returning shopper');
+  await expect(page.getByLabel('Phone with country code')).toHaveValue('+919876543210');
+  await page.reload();
+  await expect(page.getByText('Quantity: 3')).toBeVisible();
+  await page.evaluate(() => sessionStorage.setItem('fixture-missing-token', '1'));
+  await page.getByRole('button', { name: 'Submit order request' }).click();
+  await expect(page.getByRole('alert')).toContainText('Sign in again');
+  expect((await (await request.get(api + '/orders', { headers: { Authorization: 'Bearer admin' } })).json()).orders).toHaveLength(0);
+  await page.evaluate(() => sessionStorage.removeItem('fixture-missing-token'));
+  await page.getByRole('button', { name: 'Retry request' }).click();
+  await expect(page.getByRole('heading', { name: 'Request saved' })).toBeVisible();
+  await page.getByRole('link', { name: 'My Requests', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Total requests 1' })).toBeVisible();
+  await page.getByRole('button', { name: 'Test identity other', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Total requests 0' })).toBeVisible();
+  await page.goto('/cart');
+  await expect(page.getByText('Your cart is empty.')).toBeVisible();
+  await page.getByRole('button', { name: 'Test identity guest', exact: true }).click();
+  await expect(page.getByText('Your cart is empty.')).toBeVisible();
+  await expect(page.getByText('Returning shopper')).toHaveCount(0);
+});
+
+test('guest confirmation offers optional registration and only a verified account can claim the request', async ({ page }) => {
+  await page.goto(`/product/${productId}`);
+  await page.getByLabel('Size', { exact: true }).selectOption('M');
+  await page.getByRole('button', { name: /Add to cart/i }).click();
+  await expect(page.getByRole('link', { name: 'View cart', exact: true })).toBeVisible();
+  await page.goto('/cart/review');
+  await page.getByLabel('Your name', { exact: true }).fill('Original guest');
+  await page.getByLabel('Phone with country code').fill('+919876543210');
+  await page.getByRole('button', { name: 'Submit order request' }).click();
+  await expect(page.getByRole('heading', { name: 'Request saved' })).toBeVisible();
+  const id = new URL(page.url()).pathname.split('/').pop();
+  const recovery = page.getByRole('button', { name: 'Copy private recovery code' });
+  await expect(recovery).toBeHidden();
+  await expect(page.getByText(/Share this reference if you contact us/)).toBeVisible();
+  await page.getByText('Add this request to an account (optional)', { exact: true }).click();
+  await expect(page.getByRole('link', { name: 'Create an account' })).toHaveAttribute('href', `/sign-up?returnTo=%2Forder-confirmation%2F${id}`);
+  await expect(page.getByText(new RegExp(`^${id}\\.`))).toHaveCount(0);
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async value => { sessionStorage.setItem('fixture-clipboard', value); } } });
+  });
+  await recovery.click();
+  await expect(page.getByRole('status').filter({ hasText: 'Recovery code copied.' })).toBeVisible();
+  expect(await page.evaluate(key => sessionStorage.getItem('fixture-clipboard') === `${key}.${sessionStorage.getItem(`request-access:${key}`)}`, id)).toBe(true);
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => { throw new Error('Clipboard blocked'); } } });
+  });
+  await recovery.click();
+  await expect(page.getByLabel('Copy this code manually')).toHaveValue(new RegExp(`^${id}\\.[\\w-]{43}$`));
+  for (const width of [320, 540, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  }
+  await page.getByRole('button', { name: 'Test identity other', exact: true }).click();
+  await page.getByRole('button', { name: 'Add to My Requests' }).click();
+  await expect(page.getByRole('alert')).toContainText('Verify the phone number');
+  await page.getByRole('button', { name: 'Test identity customer', exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Add to My Requests' }).click();
+  await expect(page).toHaveURL('/profile?request=' + id);
+  await expect(page.getByRole('heading', { name: /^Request GB-/ })).toBeVisible();
+  await expect(page.getByText('Original guest')).toBeVisible();
+});
+
 test('contact keeps the draft on failure and confirms a successful retry', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const keys = [];
@@ -38,6 +126,7 @@ test('guest request persists, failed notification remains visible, admin transit
   await page.goto(`/product/${productId}`);
   await page.getByLabel('Size', { exact: true }).selectOption('M');
   await page.getByRole('button', { name: /Add to cart/i }).click();
+  await expect(page.getByRole('link', { name: 'View cart', exact: true })).toBeVisible();
   await page.goto('/cart/review');
   await page.getByLabel('Your name', { exact: true }).fill('Synthetic browser customer');
   await page.getByLabel('Phone with country code').fill('+919876543210');
@@ -53,7 +142,7 @@ test('guest request persists, failed notification remains visible, admin transit
   const desktop = page.viewportSize();
   await page.setViewportSize({ width: 375, height: 812 });
   await expect(share).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Copy reference' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Copy request reference' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
   await page.setViewportSize(desktop);
   await expect(page.getByRole('heading', { name: /Order Sent/i })).toHaveCount(0);
@@ -62,7 +151,7 @@ test('guest request persists, failed notification remains visible, admin transit
   await (await popupPromise).close();
   await expect(shareInstructions).toBeVisible();
   await expect(page.getByText(/Press Send in WhatsApp/)).toHaveCount(1);
-  const reference = await page.getByText(/^Reference:/).textContent();
+  const reference = await page.getByText(/^Request reference GB-/).textContent();
   await page.getByRole('button', { name: 'Test identity admin', exact: true }).click();
   await page.goto('/admin');
   // Identity fixture is in memory and resets on navigation; choose admin again.
@@ -118,13 +207,14 @@ test('a narrow guest cart combines categories and submits one corrected request'
       await page.getByRole('radio', { name: 'M', exact: true }).check();
       await page.getByRole('radio', { name: 'Black', exact: true }).check();
     }
+    if (slug === 'browser-poster') await page.getByLabel('Describe your idea or requested changes').fill('Add small text at the bottom');
     await page.getByRole('button', { name: 'Add to cart' }).click();
-    await expect(page.getByRole('link', { name: `Request cart (${index + 1})` })).toBeVisible();
+    await expect(page.getByRole('link', { name: `Request cart (${slug === 'browser-poster' ? 4 : index + 1})` })).toBeVisible();
     await expect(page.getByText('Added to cart', { exact: true })).toBeVisible();
     await expect(page).toHaveURL(productPath);
     if (slug === 'browser-riff') await expect(page.getByRole('radio', { name: 'Black', exact: true })).toBeChecked();
   }
-  await page.getByRole('link', { name: 'Request cart (3)' }).click();
+  await page.getByRole('link', { name: 'Request cart (4)' }).click();
   await expect(page.getByRole('heading', { name: 'Your cart' })).toBeVisible();
   await page.reload();
   const items = page.getByRole('region', { name: 'Selected items' }).getByRole('article');
@@ -159,13 +249,13 @@ test('a narrow guest cart combines categories and submits one corrected request'
   await expect(page.getByLabel('Delivery city', { exact: true })).toHaveValue('Mumbai');
   await page.getByRole('button', { name: 'Submit order request' }).click();
   await expect(page.getByRole('heading', { name: 'Request saved' })).toBeVisible();
-  await expect(page.getByText(/^Reference:/u)).toHaveCount(1);
+  await expect(page.getByText(/^Request reference GB-/u)).toHaveCount(1);
   await expect(page.getByRole('link', { name: 'Request cart (0)' })).toBeVisible();
   const list = await request.get('http://127.0.0.1:5299/api/orders', { headers: { Authorization: 'Bearer admin' } });
   expect(list.ok()).toBe(true);
   const { orders } = await list.json();
   expect(orders).toHaveLength(1);
-  await expect(page.getByText(/^Reference:/u)).toContainText(orders[0].orderNumber);
+  await expect(page.getByText(/^Request reference GB-/u)).toContainText(orders[0].orderNumber);
   expect(orders[0].items).toEqual([
     expect.objectContaining({ name: 'Synthetic Record Tote', quantity: 2, options: expect.objectContaining({ quality: 'Premium', color: 'Black' }) }),
     expect.objectContaining({ name: 'Synthetic Riff Tee', quantity: 1, options: expect.objectContaining({ size: 'M', color: 'Black', gsm: '180' }) }),
@@ -209,7 +299,9 @@ test('the cart confirmation and review handoff fit phone, tablet and desktop wid
 
 test('save failure retains cart/form and retry recovers same idempotency key', async ({ page }) => {
   await page.goto(`/product/${productId}`); await page.getByLabel('Size', { exact: true }).selectOption('M');
-  await page.getByRole('button', { name: /Add to cart/i }).click(); await page.goto('/cart/review');
+  await page.getByRole('button', { name: /Add to cart/i }).click();
+  await expect(page.getByRole('link', { name: 'View cart', exact: true })).toBeVisible();
+  await page.goto('/cart/review');
   await page.getByLabel('Your name', { exact: true }).fill('Retained synthetic customer'); await page.getByLabel('Phone with country code').fill('+919876543210');
   let firstKey; let calls = 0;
   await page.route('**/api/orders', async route => {
@@ -307,8 +399,98 @@ test('admin populated search/filter/pagination, failed status feedback and avail
   await expect(page.getByRole('button', { name: 'Add to cart' })).toBeEnabled();
   await expect(page.getByRole('heading', { name: 'Out of stock', exact: true })).toHaveCount(0);
 });
+test('product availability searches the full catalog and shows photos or placeholders', async ({ page, request }) => {
+  const api = 'http://127.0.0.1:5299/api/products';
+  const records = await Promise.all(Array.from({ length: 20 }, (_, index) => request.post(api, {
+    headers: { Authorization: 'Bearer admin' },
+    data: {
+      name: index ? `Inventory test poster ${index}` : 'Missing sample photo', description: 'Inventory fixture',
+      category: 'Posters', price: 75, image: index ? '/images/logo.jpg' : '/images/missing-sample-photo.webp', inStock: index !== 0,
+    },
+  })));
+  expect(records.every(record => record.ok())).toBe(true);
+
+  await page.addInitScript(() => sessionStorage.setItem('fixture-role', 'admin'));
+  await page.goto('/admin/orders');
+  await page.getByRole('button', { name: 'Product availability', exact: true }).click();
+  await expect(page.getByText('21 products', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Browser synthetic tee', exact: true })).toHaveCount(0);
+  const search = page.getByRole('searchbox', { name: 'Search products' });
+  await search.fill('BROWSER SYNTHETIC');
+  await search.press('Enter');
+  await expect(page.getByText('1 product', { exact: true })).toBeVisible();
+  const tee = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Browser synthetic tee', exact: true }) });
+  await expect(tee.getByRole('img', { name: 'Browser synthetic tee' })).toBeVisible();
+  await expect.poll(() => tee.getByRole('img').evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+
+  await page.getByLabel('Category', { exact: true }).selectOption('Posters');
+  await expect(page.getByText('No products match these filters.')).toBeVisible();
+  await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+  await expect(search).toHaveValue('');
+  await page.getByLabel('Category', { exact: true }).selectOption('Posters');
+  await page.getByLabel('Availability', { exact: true }).selectOption('unavailable');
+  const missing = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Missing sample photo', exact: true }) });
+  await expect(missing.getByText('No photo', { exact: true })).toBeVisible();
+  await expect(page.getByRole('article')).toHaveCount(1);
+  for (const width of [320, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await expect(missing.getByRole('button', { name: 'Allow requests' })).toBeVisible();
+  }
+  await missing.getByRole('button', { name: 'Allow requests' }).click();
+  await expect(page.getByText('No products match these filters.')).toBeVisible();
+});
+
+test('product filters work when the admin API only accepts pagination', async ({ page }) => {
+  const catalog = Array.from({ length: 100 }, (_, index) => ({
+    _id: String(index), name: `Legacy Poster ${index}`, category: 'Posters', inStock: true,
+  }));
+  catalog.push(
+    { _id: 'legacy-tote', name: 'Legacy Tote', designName: 'Electric Bloom', category: 'Tote Bags', inStock: false },
+    { _id: 'legacy-pouch', name: 'Legacy Pouch', category: 'Pouch Bags', upcoming: true },
+  );
+  const requests = [];
+  let forbidden = false;
+  await page.route(/\/api\/products\/admin\/all(?:\?|$)/u, route => {
+    const params = new URL(route.request().url()).searchParams;
+    requests.push(Object.fromEntries(params));
+    if (forbidden) return route.fulfill({ status: 403, json: { message: 'Admin access required' } });
+    if ([...params.keys()].some(key => key !== 'page' && key !== 'limit')) return route.fulfill({ status: 400, json: { message: 'Unsupported field' } });
+    const currentPage = Number(params.get('page'));
+    const limit = Number(params.get('limit'));
+    return route.fulfill({ json: {
+      products: catalog.slice((currentPage - 1) * limit, currentPage * limit),
+      pagination: { currentPage, totalProducts: catalog.length, totalPages: Math.ceil(catalog.length / limit) },
+    } });
+  });
+  await page.addInitScript(() => sessionStorage.setItem('fixture-role', 'admin'));
+  await page.goto('/admin/orders');
+  await page.getByRole('button', { name: 'Product availability', exact: true }).click();
+  await expect(page.getByText('102 products', { exact: true })).toBeVisible();
+  await page.getByLabel('Category', { exact: true }).selectOption('Tote Bags');
+  await expect(page.getByRole('heading', { name: 'Legacy Tote', exact: true })).toBeVisible();
+  expect(requests.slice(-3)).toEqual([{ category: 'Tote Bags', page: '1', limit: '20' }, { page: '1', limit: '100' }, { page: '2', limit: '100' }]);
+  await page.getByLabel('Availability', { exact: true }).selectOption('available');
+  await expect(page.getByText('No products match these filters.')).toBeVisible();
+  await page.getByLabel('Availability', { exact: true }).selectOption('unavailable');
+  const search = page.getByRole('searchbox', { name: 'Search products' });
+  await search.fill('electric bloom');
+  await search.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Legacy Tote', exact: true })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+  await expect(page.getByText('102 products', { exact: true })).toBeVisible();
+  forbidden = true;
+  requests.length = 0;
+  await page.getByLabel('Category', { exact: true }).selectOption('Pouch Bags');
+  await expect(page.getByRole('alert')).toContainText('Admin access required');
+  expect(requests).toEqual([{ category: 'Pouch Bags', page: '1', limit: '20' }]);
+});
+
 test('new cart edits made while a request is saving survive durable acceptance', async ({ page }) => {
-  await page.goto(`/product/${productId}`); await page.getByRole('button', { name: /Add to cart/i }).click(); await page.goto('/cart/review');
+  await page.goto(`/product/${productId}`); await page.getByRole('button', { name: /Add to cart/i }).click();
+  await expect(page.getByRole('link', { name: 'View cart', exact: true })).toBeVisible();
+  await page.goto('/cart/review');
   await page.getByLabel('Your name', { exact: true }).fill('Concurrent synthetic customer'); await page.getByLabel('Phone with country code').fill('+919876543210');
   let release, saved;
   const gate = new Promise(resolve => { release = resolve; }); const committed = new Promise(resolve => { saved = resolve; });
@@ -355,7 +537,7 @@ test('mobile keyboard navigation and original and custom journeys retain the cat
   await page.goto('/product/browser-riff');
   await page.getByRole('radio', { name: 'M', exact: true }).check();
   await page.getByRole('radio', { name: 'Black', exact: true }).check();
-  await page.getByRole('button', { name: 'Customize this design' }).click();
+  await page.getByRole('radio', { name: 'Personalise this design' }).check();
   await expect(page.getByRole('radio', { name: 'Black', exact: true })).toBeChecked();
   await page.getByLabel('Describe your idea or requested changes').fill('Synthetic edit');
   const reference = await sharp({ create: { width: 20, height: 20, channels: 3, background: '#af3329' } }).png().toBuffer();
@@ -396,7 +578,7 @@ test('mobile keyboard navigation and original and custom journeys retain the cat
   expect((await download).suggestedFilename()).toBe('design-reference.jpg');
   await page.goto('/product/browser-badge');
   await expect(page.getByText('Released designs only', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Customize this design' })).toHaveCount(0);
+  await expect(page.getByRole('radio', { name: 'Personalise this design' })).toHaveCount(0);
 });
 
 test('Apparel shows Product type with one or several published clothing types', async ({ page, request }) => {
@@ -783,14 +965,15 @@ test('poster designs appear once and selecting a size on the product page update
   await expect(page.locator('.gb-product-card')).toHaveCount(1);
   await page.getByRole('link', { name: /Radiohead Collage/ }).click();
   const a4 = page.getByRole('radio', { name: 'A4 Delivery across India' });
-  const large = page.getByRole('radio', { name: '13 × 19 in Kolkata delivery only' });
+  const large = page.getByRole('radio', { name: '13 × 19 in Kolkata delivery only Custom order only' });
   await expect(a4).toBeChecked();
-  await expect(page.getByText('₹50–₹60 indicative', { exact: true })).toBeVisible();
+  await expect(page.getByText('₹50 item price', { exact: true })).toBeVisible();
   await large.check();
   await expect(page.getByText('₹75 item price', { exact: true })).toBeVisible();
+  await page.getByLabel('Describe your idea or requested changes').fill('Add a caption to the design');
   await page.getByRole('button', { name: 'Add to cart' }).click();
   await page.getByRole('link', { name: 'View cart' }).click();
-  await expect(page.getByRole('region', { name: 'Price estimate' }).getByText('₹75', { exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Price estimate' }).getByText('₹150', { exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Continue to request' }).click();
   await expect(page.getByLabel('Delivery city for Kolkata-only posters')).toBeVisible();
   await page.getByRole('link', { name: 'Edit cart' }).click();
@@ -798,7 +981,7 @@ test('poster designs appear once and selecting a size on the product page update
   await expect(large).toBeChecked();
   await a4.check();
   await page.getByRole('button', { name: 'Save changes' }).click();
-  await expect(page.getByRole('region', { name: 'Price estimate' }).getByText('₹50–₹60', { exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Price estimate' }).getByText('₹120', { exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Continue to request' }).click();
   await expect(page.getByLabel('Delivery city for Kolkata-only posters')).toHaveCount(0);
 
@@ -825,16 +1008,17 @@ test('poster designs appear once and selecting a size on the product page update
   const poster = page.getByRole('link', { name: /Radiohead Collage/ });
   await expect(poster.getByText('Out of stock', { exact: true })).toHaveCount(0);
   await poster.click();
-  await page.getByRole('radio', { name: '13 × 19 in Kolkata delivery only Out of stock' }).check();
-  await expect(page.getByText('We’re working to restock this size. A4 is available now.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Add to cart' })).toHaveCount(0);
+  await large.check();
+  await expect(page.getByLabel('Quantity', { exact: true })).toHaveValue('2');
+  await expect(page.getByText('Minimum 2 per custom design.')).toBeVisible();
+  await expect(page.getByText('₹75 item price', { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   await a4.check();
   await expect(page.getByRole('button', { name: 'Add to cart' })).toBeEnabled();
   expect((await setUnavailable(smallFormat)).ok()).toBe(true);
   await page.goto('/posters');
   await expect(poster).toHaveCount(1);
-  await expect(poster.getByText('Out of stock', { exact: true })).toBeVisible();
+  await expect(poster.getByText('Custom order only', { exact: true })).toBeVisible();
 });
 
 test('badge FAQ is explicit and a Kolkata poster request needs a local address rather than a PIN', async ({ page, request }) => {
@@ -844,6 +1028,7 @@ test('badge FAQ is explicit and a Kolkata poster request needs a local address r
   await expect(page.getByText('No. Badges cannot be customised. Choose from our released badge designs.')).toBeVisible();
   await page.goto('/product/browser-poster');
   await expect(page.getByText('Kolkata delivery only', { exact: true })).toBeVisible();
+  await page.getByLabel('Describe your idea or requested changes').fill('Use a navy background');
   await page.getByRole('button', { name: 'Add to cart' }).click();
   await page.getByRole('link', { name: 'View cart' }).click();
   await page.getByRole('link', { name: 'Continue to request' }).click();
@@ -856,6 +1041,79 @@ test('badge FAQ is explicit and a Kolkata poster request needs a local address r
   await page.getByLabel('Delivery city for Kolkata-only posters').fill('Kolkata');
   await page.getByRole('button', { name: 'Submit order request', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Request saved' })).toBeVisible();
+});
+
+test('out-of-stock MDF keychains show custom pricing and enforce the minimum through guest checkout', async ({ page, request }) => {
+  const api = 'http://127.0.0.1:5299/api';
+  await request.post('http://127.0.0.1:5299/__test/showcase?withKeychain=true');
+  await page.goto('/product/browser-keychain');
+  await expect(page.getByText('₹60 item price', { exact: true })).toBeVisible();
+  const keychain = await (await request.get(api + '/products/browser-keychain')).json();
+  const stockChange = await request.patch(`${api}/products/${keychain._id}/stock`, {
+    headers: { Authorization: 'Bearer admin' }, data: { inStock: false },
+  });
+  expect(stockChange.ok()).toBeTruthy();
+  await page.reload();
+  await expect(page.getByText('₹75 item price', { exact: true })).toBeVisible();
+  const quantity = page.getByLabel('Quantity', { exact: true });
+  await expect(quantity).toHaveValue('2');
+  await page.getByLabel('Describe your idea or requested changes').fill('Add my initials to the back');
+  await quantity.fill('1');
+  await page.getByRole('button', { name: 'Add to cart' }).click();
+  expect(await quantity.evaluate(input => input.validity.rangeUnderflow)).toBe(true);
+  await expect(page.getByRole('link', { name: 'Request cart (0)' })).toBeVisible();
+  await quantity.fill('2');
+  await page.getByRole('button', { name: 'Add to cart' }).click();
+  await page.getByRole('link', { name: 'View cart' }).click();
+  await expect(page.getByRole('button', { name: 'Decrease Synthetic MDF Keychain' })).toBeDisabled();
+  await expect(page.getByRole('region', { name: 'Price estimate' }).getByText('₹150', { exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Continue to request' }).click();
+  await page.getByLabel('Your name', { exact: true }).fill('Keychain guest');
+  await page.getByLabel('Phone with country code').fill('+919876543210');
+  await page.getByRole('button', { name: 'Submit order request' }).click();
+  await expect(page.getByRole('heading', { name: 'Request saved' })).toBeVisible();
+  const { orders } = await (await request.get(api + '/orders', { headers: { Authorization: 'Bearer admin' } })).json();
+  expect(orders[0].items[0]).toMatchObject({ price: 75, quantity: 2, mode: 'custom', totalPrice: 150 });
+});
+
+test('a personalised large poster can be added when an older signed-in cart line needs updating', async ({ page, request }) => {
+  const host = 'http://127.0.0.1:5299';
+  await request.post(host + '/__test/poster-formats');
+  await page.addInitScript(() => sessionStorage.setItem('fixture-role', 'customer'));
+  await page.goto('/product/haal-e-dil-poster-a4');
+  await page.getByRole('button', { name: 'Add to cart' }).click();
+  await expect(page.getByText('Added to cart', { exact: true })).toBeVisible();
+  const original = await (await request.get(host + '/api/products/haal-e-dil-poster-a4')).json();
+  const change = await request.patch(`${host}/api/products/${original._id}/stock`, {
+    headers: { Authorization: 'Bearer admin' }, data: { inStock: false },
+  });
+  expect(change.ok()).toBeTruthy();
+
+  await page.goto('/product/haal-e-dil-poster-13x19');
+  await expect(page.getByRole('radio', { name: 'Personalise this design' })).toBeChecked();
+  const quantity = page.getByLabel('Quantity', { exact: true });
+  await expect(quantity).toHaveValue('2');
+  await expect(page.getByRole('button', { name: 'Decrease quantity' })).toBeDisabled();
+  await page.getByLabel('Describe your idea or requested changes').fill('Use a shorter caption');
+  const saveFailure = 'Choose at least 2 for this custom selection.';
+  const cartRoute = '**/api/cart/test-customer';
+  await page.route(cartRoute, async route => {
+    if (route.request().method() !== 'PUT') return route.continue();
+    return route.fulfill({ status: 422, json: { message: saveFailure } });
+  });
+  await page.getByRole('button', { name: 'Add to cart' }).click();
+  await expect(page.locator('.gb-product-form').getByRole('alert')).toContainText(saveFailure);
+  await expect(page.getByRole('alert').filter({ hasText: saveFailure })).toHaveCount(1);
+  await expect(page.getByLabel('Describe your idea or requested changes')).toHaveValue('Use a shorter caption');
+  await page.unroute(cartRoute);
+  await page.getByRole('button', { name: 'Add to cart' }).click();
+  await page.getByRole('link', { name: 'View cart' }).click();
+  await expect(page.getByText('Haal-e-Dil A4 Poster is custom-only.', { exact: false })).toBeVisible();
+  await expect(page.getByText('Use a shorter caption', { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Continue to request' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Remove Haal-e-Dil A4 Poster' }).click();
+  await expect(page.getByRole('link', { name: 'Continue to request' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Price estimate' }).getByText('₹150', { exact: true })).toBeVisible();
 });
 
 test('a failed upload check can be retried without clearing the customization brief', async ({ page }) => {

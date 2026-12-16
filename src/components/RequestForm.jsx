@@ -1,25 +1,32 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAccount } from '../context/AccountContext';
-import { useCart, cartPayload } from '../context/CartContext';
-import { orderAPI, errorMessage, getGuestSession } from '../services/api';
+import { useCart, cartItemIssue, cartPayload } from '../context/CartContext';
+import { orderAPI, errorMessage, getGuestSession, sessionFailed } from '../services/api';
+import { authLink } from '../services/authReturn';
 import LoadingStatus from './GrooveBug';
 export default function RequestForm({ visible, draftWhileLoading = false, headingRef }) {
   const account = useAccount(); const cart = useCart(); const navigate = useNavigate();
   const storageKey = `request-draft:${account.identity}`;
   const intentKey = `request-intent:${account.identity}`;
   const read = key => { try { return JSON.parse(sessionStorage.getItem(key) || 'null'); } catch { return null; } };
-  const [form, setForm] = useState(() => read(storageKey) || { name: '', phone: '', preferredMethod: 'whatsapp', city: '', state: '', postalCode: '', address: '', notes: '' });
+  const [form, setForm] = useState(() => read(storageKey) || {
+    name: [account.user?.firstName, account.user?.lastName].filter(Boolean).join(' '), phone: account.user?.phone || '',
+    preferredMethod: 'whatsapp', city: '', state: '', postalCode: '', address: '', notes: '',
+  });
   const [pending, setPending] = useState(() => read(intentKey));
   const [busy, setBusy] = useState(false); const lock = useRef(false);
   const active = useRef(true);
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const [error, setError] = useState('');
+  const [reauthenticate, setReauthenticate] = useState(false);
+  const signIn = authLink('/sign-in', '/cart/review');
   const restricted = cart.cart.some(item => item.deliveryRule === 'kolkata');
+  const blocked = !pending && cart.cart.some(cartItemIssue);
   const submit = async event => {
     event.preventDefault();
-    if (lock.current || account.status !== 'ready' || cart.loading || (!cart.cart.length && !pending)) return;
-    lock.current = true; setBusy(true); setError('');
+    if (lock.current || account.status !== 'ready' || cart.loading || blocked || (!cart.cart.length && !pending)) return;
+    lock.current = true; setBusy(true); setError(''); setReauthenticate(false);
     try {
       let intent = pending;
       if (!intent) {
@@ -30,7 +37,8 @@ export default function RequestForm({ visible, draftWhileLoading = false, headin
         sessionStorage.setItem(intentKey, JSON.stringify(intent)); setPending(intent);
       }
       const guestToken = !account.user ? await getGuestSession() : undefined;
-      const result = await orderAPI.createRequest(intent.payload, intent.key, guestToken);
+      if (!active.current) return;
+      const result = await orderAPI.createRequest(intent.payload, intent.key, guestToken, account.user?.clerkId ?? null);
       if (!active.current) return;
       if (!result.saved || !result.request?._id) throw new Error('unacknowledged');
       if (result.requestToken) sessionStorage.setItem(`request-access:${result.request._id}`, result.requestToken);
@@ -43,6 +51,7 @@ export default function RequestForm({ visible, draftWhileLoading = false, headin
       if (!active.current) return;
       const status = failure.response?.status;
       if (status === 400 || status === 422) { sessionStorage.removeItem(intentKey); setPending(null); }
+      if (account.user && sessionFailed(failure)) setReauthenticate(true);
       // Timeout/503/network errors retain the original payload and key for recovery.
       setError(errorMessage(failure));
     } finally { lock.current = false; setBusy(false); }
@@ -76,8 +85,10 @@ export default function RequestForm({ visible, draftWhileLoading = false, headin
         <label>Additional notes<textarea name="notes" rows={3} maxLength={1000} value={form.notes} onChange={change} /></label>
       </div></details>
     </fieldset>
-    {error && <div role="alert" className="gb-error">{error} {!pending && <Link className="gb-text-link" to="/cart" state={{ focusCart: true }}>Edit cart</Link>}</div>}
+    {account.identity === 'guest' && <p>You can continue as a guest.{!pending && <> Already have an account? <Link className="gb-text-link" to={signIn}>Sign in</Link></>}</p>}
+    {error && <div role="alert" className="gb-error">{error} {reauthenticate && <Link className="gb-text-link" to={signIn}>Sign in again</Link>} {!pending && <Link className="gb-text-link" to="/cart" state={{ focusCart: true }}>Edit cart</Link>}</div>}
     {busy && <LoadingStatus>Saving your request…</LoadingStatus>}
-    <button className="gb-button" disabled={busy || account.status !== 'ready' || cart.loading || (!cart.cart.length && !pending)}>{pending && !busy ? 'Retry request' : 'Submit order request'}</button>
+    {blocked && <p className="gb-error" role="status">Update or remove the marked selections in your cart to continue.</p>}
+    <button className="gb-button" disabled={busy || account.status !== 'ready' || cart.loading || blocked || (!cart.cart.length && !pending)}>{pending && !busy ? 'Retry request' : 'Submit order request'}</button>
   </form>;
 }

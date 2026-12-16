@@ -36,7 +36,7 @@ export default function Contact() {
     setStatus({ type: 'sending' });
     try {
       if (attempt.current?.payload !== payload) attempt.current = { payload, key: crypto.randomUUID() };
-      const response = await api.post('/api/contact', note, { auth: false, headers: { 'Idempotency-Key': attempt.current.key } });
+      const response = await api.post('/api/contact', note, { publicCall: true, headers: { 'Idempotency-Key': attempt.current.key } });
       if (response.status !== 202 || response.data?.accepted !== true) throw new Error('Missing delivery confirmation');
       form.reset();
       attempt.current = null;
@@ -63,8 +63,9 @@ export default function Contact() {
         animate={{ opacity: 1, y: 0, rotate: 0 }}
         whileHover={reduceMotion ? undefined : { y: -3 }}
         transition={{ duration: reduceMotion ? 0 : .42, ease: 'easeOut' }}>
-        <img className="gb-contact-stall-photo" src="/images/contact-merch-table.webp" width="720" height="960" loading="lazy" decoding="async"
-          alt="A Groovy Bugz team member in a Fleetwood Mac T-shirt behind a table of printed merch" />
+        <img className="gb-contact-stall-photo" src="/images/contact-team-720.webp" srcSet="/images/contact-team-360.webp 360w, /images/contact-team-720.webp 720w"
+          sizes="(max-width: 760px) 100px, (max-width: 1100px) 340px, 370px" width="720" height="960" loading="lazy" decoding="async"
+          alt="Two Groovy Bugz team members behind a table of tote bags, prints and accessories" />
         <figcaption>
           <div>
             <p className="gb-kicker">From our merch table</p>

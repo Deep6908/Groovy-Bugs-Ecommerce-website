@@ -2,11 +2,12 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, ArrowRight, ChevronDown, PackageOpen, Search, SlidersHorizontal, X } from 'lucide-react';
 import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router-dom';
 import { productAPI, errorMessage } from '../services/api';
-import { catalogPath, catalogTitle, itemPrice, rupees } from '../services/catalogDisplay';
+import { canCustomize, catalogPath, catalogTitle, choicePrice, itemPrice, rupees } from '../services/catalogDisplay';
 import PolicyVideo from './PolicyVideo';
 import { CatalogSkeleton } from './LoadingSkeletons';
 import CatalogPhoto from './CatalogPhoto';
 import { catalogTypes, posterTypes, publicProductType } from '../../shared/catalogTypes';
+import { customRequestOnly } from '../../shared/requestPricing';
 
 const collections = [
   ['Tote Bags', 'Totes', 'archive-koi.webp'], ['Apparel', 'Apparel', 'archive-prism.webp'],
@@ -50,14 +51,16 @@ export function useCatalog(params, keepResults = false) {
 export function ProductCard({ product, priority = false, browse }) {
   const [broken, setBroken] = useState(false);
   const outOfStock = !product.inStock && !product.upcoming;
+  const customOnly = customRequestOnly(product) && canCustomize(product);
+  const price = itemPrice(choicePrice(product, undefined, customOnly));
   const rememberPosition = event => {
     if (!browse || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     if (browsePositions.size >= 30) browsePositions.delete(browsePositions.keys().next().value);
     browsePositions.set(browse.key, { resultId: product._id, offset: event.currentTarget.getBoundingClientRect().top });
   };
   return <article className="gb-product-card"><Link id={browse ? `design-${product._id}` : undefined} to={catalogPath(product)} onClick={rememberPosition} state={browse ? { returnTo: browse.path, browseKey: browse.key, resultId: product._id } : undefined}>
-    <div className="gb-product-image">{broken || !product.image ? <span>Photo unavailable</span> : <CatalogPhoto src={product.image} sizes="(max-width: 688px) calc(50vw - 22px), (max-width: 1080px) 31vw, 300px" alt={product.imageAlt || product.name} loading={priority ? 'eager' : 'lazy'} fetchPriority={priority ? 'high' : undefined} decoding="async" onError={() => setBroken(true)} />}{product.upcoming && <span className="gb-tag">Coming soon</span>}{outOfStock && <span className="gb-tag gb-tag-sold-out">Out of stock</span>}</div>
-    <div className="gb-card-content"><span className="gb-kicker">{posterTypes.includes(product.productType) ? 'Poster' : typeNames[product.productType] || product.category}</span><h3>{catalogTitle(product)}</h3><p>{product.upcoming ? `Estimated · ${itemPrice(product)}` : itemPrice(product)}{product.productType === 'a4-poster' && ' for A4'}</p><ArrowUpRight aria-hidden="true" size={18} /></div>
+    <div className="gb-product-image">{broken || !product.image ? <span>Photo unavailable</span> : <CatalogPhoto src={product.image} sizes="(max-width: 688px) calc(50vw - 22px), (max-width: 1080px) 31vw, 300px" alt={product.imageAlt || product.name} loading={priority ? 'eager' : 'lazy'} fetchPriority={priority ? 'high' : undefined} decoding="async" onError={() => setBroken(true)} />}{product.upcoming && <span className="gb-tag">Coming soon</span>}{customOnly ? <span className="gb-tag">Custom order only</span> : outOfStock && <span className="gb-tag gb-tag-sold-out">Out of stock</span>}</div>
+    <div className="gb-card-content"><span className="gb-kicker">{posterTypes.includes(product.productType) ? 'Poster' : typeNames[product.productType] || product.category}</span><h3>{catalogTitle(product)}</h3><p>{product.upcoming ? `Estimated · ${price}` : price}{product.productType === 'a4-poster' && ' for A4'}</p><ArrowUpRight aria-hidden="true" size={18} /></div>
   </Link></article>;
 }
 function CatalogState({ state, empty, priority = false, browse }) {

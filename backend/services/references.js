@@ -6,6 +6,7 @@ import sharp from 'sharp';
 import { S3Client, GetObjectCommand, HeadObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { digest } from './requestAccess.js';
 import { fail } from '../lib/validation.js';
+import Cart from '../models/Cart.js';
 
 export const maxReferenceBytes = 2 * 1024 * 1024;
 export const referenceDays = 30;
@@ -76,6 +77,14 @@ export function referenceService({ directory = process.env.REFERENCE_STORAGE_DIR
     }
     fail('Reference image unavailable or expired', 404);
   }
+  async function verify(ids, scope, grants = []) {
+    if (!ids.length) return;
+    const owner = digest(scope);
+    for (const id of new Set(ids)) {
+      const result = await lookup(id).catch(error => { if (error.status === 404) fail('A reference expired or is unavailable. Remove it or upload it again.', 422); throw error; });
+      if (result.owner !== owner && !grants.includes(id)) fail('A reference is unavailable for this request', 422);
+    }
+  }
   return {
     configured: !!storage,
     async store(body, mime, scope) {
@@ -85,11 +94,11 @@ export function referenceService({ directory = process.env.REFERENCE_STORAGE_DIR
       await storage.put(id, image, digest(scope));
       return id;
     },
-    async verify(ids, scope) {
-      for (const id of new Set(ids)) {
-        const result = await lookup(id).catch(error => { if (error.status === 404) fail('A reference expired or is unavailable. Remove it or upload it again.', 422); throw error; });
-        if (result.owner !== digest(scope)) fail('A reference is unavailable for this request', 422);
-      }
+    verify,
+    async verifyForCustomer(ids, scope, userId) {
+      if (!ids.length) return;
+      const cart = userId ? await Cart.findOne({ userId }).select('+referenceGrants').lean() : null;
+      return verify(ids, scope, cart?.referenceGrants);
     },
     async get(id) { await lookup(id); return storage.get(id); },
     prune: storage?.prune,

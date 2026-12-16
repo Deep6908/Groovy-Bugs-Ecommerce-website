@@ -21,9 +21,12 @@ import { HttpError } from './lib/validation.js';
 import Order from './models/Order.js';
 import User from './models/User.js';
 import Cart from './models/Cart.js';
+import { clientIp, requestLimitCollection, requestLimitIndex } from './services/requestLimits.js';
 export function createApp(options = {}) {
   const app = express();
   app.disable('x-powered-by'); app.set('query parser', 'simple');
+  app.locals.vercelProxy = options.vercelProxy === true;
+  app.locals.disableRateLimit = options.disableRateLimit === true;
   app.locals.auth = createAuth(options.identity);
   app.locals.access = accessService(options.requestSecret);
   app.locals.notifications = notificationService(options.notification);
@@ -38,13 +41,14 @@ export function createApp(options = {}) {
   app.get('/api/health', (req, res) => res.json({ status: 'alive' }));
   app.get('/api/ready', async (req, res) => {
     let ready = mongoose.connection.readyState === 1 && (options.configurationCheck || configurationErrors)().length === 0;
-    try { ready = ready && await Order.collection.indexExists('request_idempotency_v2') && await User.collection.indexExists(['clerkId_1', 'email_1']) && await Cart.collection.indexExists('userId_1'); } catch { ready = false; }
+    try { ready = ready && await Order.collection.indexExists(['request_idempotency_v2', 'orderNumber_1']) && await User.collection.indexExists(['clerkId_1', 'email_1']) && await Cart.collection.indexExists('userId_1')
+      && (app.locals.disableRateLimit || await requestLimitCollection().indexExists(requestLimitIndex)); } catch { ready = false; }
     res.status(ready ? 200 : 503).json({ status: ready ? 'ready' : 'unavailable', automaticWhatsApp: app.locals.notifications.configured ? 'configured' : 'unconfigured' });
   });
-  const readLimiter = rateLimit({ windowMs: 60000, limit: 240, standardHeaders: true, legacyHeaders: false });
-  const writeLimiter = rateLimit({ windowMs: 15 * 60000, limit: 60, standardHeaders: true, legacyHeaders: false });
+  const readLimiter = rateLimit({ keyGenerator: clientIp, windowMs: 60000, limit: 240, standardHeaders: true, legacyHeaders: false });
+  const writeLimiter = rateLimit({ keyGenerator: clientIp, windowMs: 15 * 60000, limit: 60, standardHeaders: true, legacyHeaders: false });
   app.use('/api', (req, res, next) => options.disableRateLimit ? next() : (req.method === 'GET' ? readLimiter : writeLimiter)(req, res, next));
-  const contactLimiter = rateLimit({ windowMs: 15 * 60000, limit: 10, standardHeaders: true, legacyHeaders: false,
+  const contactLimiter = rateLimit({ keyGenerator: clientIp, windowMs: 15 * 60000, limit: 10, standardHeaders: true, legacyHeaders: false,
     message: { message: 'Too many messages in a short time. Try again later or email us directly below.' } });
   app.post('/api/contact', options.disableRateLimit ? (req, res, next) => next() : contactLimiter, sendContact);
   app.use('/api', (req, res, next) => mongoose.connection.readyState === 1 ? next() : res.status(503).json({ message: 'Service temporarily unavailable; please retry' }));

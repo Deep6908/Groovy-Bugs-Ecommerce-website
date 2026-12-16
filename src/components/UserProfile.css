@@ -19,6 +19,7 @@
 .gb-store .gb-member h1 { font-size: clamp(2rem, 3.6vw, 3rem); margin-bottom: .45rem; }
 .gb-member-heading p { font-size: .9rem; line-height: 1.6; }
 .gb-member-heading .gb-button { flex-shrink: 0; }
+.gb-member-guest-request[open] { margin-block-end: 1.15rem; }
 .gb-member-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .7rem; margin-bottom: 1.15rem; }
 .gb-member-stats > button { display: flex; align-items: center; gap: .7rem; padding: 1rem; border: 1px solid var(--gb-line); border-radius: .4rem; background: linear-gradient(125deg, var(--gb-surface), var(--gb-ink)); }
 .gb-member-stats svg { flex-shrink: 0; color: var(--gb-focus); }

@@ -6,8 +6,9 @@ Development and contributions are limited to the Groovy Bugz team and collaborat
 
 ## How the storefront works
 
-- Customers browse the catalog, choose options and submit an order request from the cart. Staff confirm the design, final price, shipping and prepayment directly with the customer.
+- Customers can submit standard and custom requests as guests or sign in at checkout. Signing in merges compatible guest selections into the account cart. Staff confirm the design, final price, shipping and prepayment directly with the customer.
 - Signed-in customers can review saved requests and their history in **My requests** and start a WhatsApp enquiry with the relevant request reference.
+- Customers can add a guest request to **My requests** using their private claim code and a Clerk-verified phone matching checkout. Staff can issue a one-time 24-hour code for a guest request with a valid recorded phone after checking the original customer conversation.
 - Staff review requests and update their status from the protected admin dashboard. Resend and WhatsApp alerts can be configured separately from the request-saving flow.
 
 ## Stack
@@ -35,6 +36,10 @@ npm run build
 ```
 
 Review changes on a Vercel Preview before merging to `main` for Production. Keep Preview and Production environment variables scoped separately. After deployment, check the catalog and `/api/ready`, then verify sign-in and the request flow in the intended environment.
+
+Before deploying the checkout lifecycle changes, run `npm run prepare:indexes --workspace backend -- --confirmed-target` against the intended MongoDB database. This adds the TTL index for shared request rate limits. Existing requests and references require no backfill. Keep `REQUEST_TOKEN_SECRET` stable across releases so guest submissions can recover using their original scope.
+
+Enable phone verification in the Clerk instance while keeping the existing email registration flow. Customers can add and verify their checkout number in Clerk's profile settings before claiming a past request. [Clerk phone verification setup](https://clerk.com/docs/guides/development/custom-flows/account-updates/add-phone)
 
 ## Staff communication
 

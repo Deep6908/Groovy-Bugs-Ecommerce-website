@@ -1,5 +1,64 @@
 import { expect, test } from '@playwright/test';
 
+test('product preview and request controls adapt across phone, tablet and desktop', async ({ page, request }, testInfo) => {
+  const api = 'http://127.0.0.1:5299';
+  await request.post(`${api}/__test/reset`);
+  await request.post(`${api}/__test/poster-formats`);
+  await page.route('**/api/references', route => route.fulfill({ json: { enabled: false } }));
+  await page.goto('/product/coffee-illustration-poster-a4');
+  const preview = page.locator('.gb-gallery-main');
+  const image = preview.getByRole('img');
+  const heading = page.getByRole('heading', { name: 'Coffee Illustration', exact: true });
+  const form = page.locator('.gb-product-form');
+  const add = form.getByRole('button', { name: 'Add to cart', exact: true });
+  await expect.poll(() => image.evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+  for (const [width, height] of [[320, 640], [390, 844], [540, 760], [760, 900], [768, 900], [820, 900], [1024, 640], [1280, 720], [1440, 900], [1920, 1080]]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => scrollTo(0, 0));
+    const [art, title] = await Promise.all([preview.boundingBox(), heading.boundingBox()]);
+    expect(art.width / art.height).toBeCloseTo(1244 / 903, 1);
+    if (width <= 760) expect(title.y).toBeGreaterThan(art.y + art.height);
+    else expect(title.x).toBeGreaterThan(art.x + art.width);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    expect((await add.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  }
+  await expect(page.locator('.gb-gallery')).toHaveCSS('position', 'sticky');
+  await page.screenshot({ path: testInfo.outputPath('product-desktop.png') });
+  await page.setViewportSize({ width: 390, height: 760 });
+  await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeHidden();
+  await page.getByLabel('Quantity', { exact: true }).scrollIntoViewIfNeeded();
+  const actions = form.locator('.gb-selection-actions');
+  await expect(actions).toHaveCSS('position', 'sticky');
+  await expect(add).toBeInViewport();
+  await page.screenshot({ path: testInfo.outputPath('product-mobile.png') });
+
+  const estimate = actions.locator('.gb-mobile-estimate');
+  await form.getByRole('button', { name: 'Increase quantity' }).click();
+  await expect(estimate.getByText('₹100', { exact: true })).toBeVisible();
+  await form.getByRole('radio', { name: 'Personalise this design' }).check();
+  await expect(estimate.getByText('₹120', { exact: true })).toBeVisible();
+  await add.click();
+  await expect(form.getByRole('alert')).toContainText('Describe your idea');
+  const brief = form.getByLabel('Describe your idea or requested changes');
+  await expect(brief).toBeFocused();
+  await expect(actions).toHaveCSS('position', 'static');
+  await expect(form.getByText('Reference uploads are currently unavailable.', { exact: false })).toBeVisible();
+  await expect(form.locator('input[type=file]')).toHaveCount(0);
+  await brief.fill('Move the caption below the cup.');
+  await form.getByRole('radio', { name: 'Order as shown' }).check();
+  await expect(brief).toHaveCount(0);
+  await expect(estimate.getByText('₹100', { exact: true })).toBeVisible();
+  await form.getByRole('radio', { name: 'Personalise this design' }).check();
+  await expect(brief).toHaveValue('Move the caption below the cup.');
+  await page.getByRole('radio', { name: /13 × 19 in/ }).check();
+  await expect(form.getByRole('radio', { name: 'Order as shown' })).toBeDisabled();
+  await expect(estimate.getByText('₹150', { exact: true })).toBeVisible();
+  const footer = page.locator('footer');
+  await footer.scrollIntoViewIfNeeded();
+  const [footerBox, actionBox] = await Promise.all([footer.boundingBox(), actions.boundingBox()]);
+  expect(actionBox.y + actionBox.height).toBeLessThanOrEqual(footerBox.y);
+});
+
 test('product type and category controls stay aligned on Shop and Apparel', async ({ page, request }) => {
   const api = 'http://127.0.0.1:5299';
   await request.post(`${api}/__test/reset`);
@@ -71,4 +130,30 @@ test('the Story team photos sit beside the desktop copy and between the copy and
   const mobileActions = await actions.boundingBox();
   expect(mobilePhotos.y).toBeGreaterThan(mobileCopy.y + mobileCopy.height);
   expect(mobileActions.y).toBeGreaterThan(mobilePhotos.y + mobilePhotos.height);
+});
+
+test('the Founder’s Note follows the Story hero and the two pages show their assigned photos', async ({ page }) => {
+  for (const width of [320, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/our-story');
+    const note = page.getByRole('region', { name: 'Founder’s Note' });
+    const hero = page.getByRole('region', { name: /Meet us at the merch table/ });
+    const stalls = page.getByRole('region', { name: 'The table in real life.' });
+    const photo = note.getByRole('img');
+    await note.scrollIntoViewIfNeeded();
+    await expect(note.locator('blockquote')).toHaveText("Groovy Bugz was made to tell a story, write a song, bring an old record to life with the idea of carrying it with us. We bring out what your mind thinks but can't somehow put it on the canvases.");
+    await expect(photo).toHaveAttribute('src', '/images/contact-merch-table.webp');
+    await expect.poll(() => photo.evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+    const [heroBounds, noteBounds, stallsBounds] = await Promise.all([hero.boundingBox(), note.boundingBox(), stalls.boundingBox()]);
+    expect(noteBounds.y).toBeGreaterThanOrEqual(heroBounds.y + heroBounds.height - 1);
+    expect(stallsBounds.y).toBeGreaterThanOrEqual(noteBounds.y + noteBounds.height - 1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+
+    await page.goto('/contact');
+    const contactPhoto = page.locator('.gb-contact-postcard').getByRole('img', { name: /Two Groovy Bugz team members/ });
+    await contactPhoto.scrollIntoViewIfNeeded();
+    await expect.poll(() => contactPhoto.evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+    expect(await contactPhoto.evaluate(img => img.currentSrc)).toMatch(/\/images\/contact-team-(360|720)\.webp$/u);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  }
 });

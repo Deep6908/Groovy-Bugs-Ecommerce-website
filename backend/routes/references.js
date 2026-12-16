@@ -1,13 +1,13 @@
 import express from 'express';
-import rateLimit from 'express-rate-limit';
 import { optionalAuth, requireAuth, requireAdmin } from '../middleware/auth.js';
 import { asyncRoute, fail, objectId } from '../lib/validation.js';
 import Order from '../models/Order.js';
 import { maxReferenceBytes } from '../services/references.js';
+import { limitRequests } from '../services/requestLimits.js';
 
 const router = express.Router();
 router.get('/', (req, res) => res.json({ enabled: req.app.locals.references.configured }));
-const limiter = rateLimit({ windowMs: 900000, limit: 12, standardHeaders: true, legacyHeaders: false });
+const limiter = limitRequests('reference-upload', 12);
 router.post('/', limiter, optionalAuth, (req, res, next) => {
   try {
     req.referenceScope = req.user ? `user:${req.user.clerkId}` : req.app.locals.access.scope(req.get('X-Guest-Token'));
