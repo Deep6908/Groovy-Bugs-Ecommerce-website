@@ -6,6 +6,7 @@ import { FormSkeleton } from './LoadingSkeletons';
 const appearance = {
   elements: {
     rootBox: 'gb-clerk-root', cardBox: 'gb-clerk-box', card: 'gb-clerk-card', formFieldLabel: 'gb-clerk-label', footerActionLink: 'gb-clerk-link',
+    footerAction: 'gb-clerk-footer-action',
     formFieldAction: 'gb-clerk-link',
     alert: 'gb-clerk-message', alertText: 'gb-clerk-message',
     formFieldError: 'gb-clerk-message', formFieldWarning: 'gb-clerk-message',

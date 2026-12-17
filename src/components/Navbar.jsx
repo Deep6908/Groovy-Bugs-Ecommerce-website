@@ -16,7 +16,10 @@ export default function Navbar({ cartCount }) {
   const focusOnOpen = useRef(false);
   useEffect(() => {
     if (!open) return;
-    if (focusOnOpen.current) navigation.current?.querySelector('a')?.focus();
+    if (focusOnOpen.current && navigation.current) {
+      const firstVisibleLink = [...navigation.current.querySelectorAll('a')].find(link => link.getClientRects().length);
+      firstVisibleLink?.focus();
+    }
     const dismissOutside = event => { if (!header.current?.contains(event.target)) setOpen(false); };
     const dismissEscape = event => {
       if (event.key !== 'Escape') return;
@@ -35,12 +38,13 @@ export default function Navbar({ cartCount }) {
     <div className="gb-wrap gb-nav">
       <Link to="/" className="gb-brand" aria-label="Groovy Bugz home"><img src="/images/groovy-bugz-mark.webp" width="48" height="48" alt="" /><span>Groovy Bugz</span></Link>
       <nav ref={navigation} id="site-navigation" aria-label="Main navigation" className={open ? 'gb-navlinks is-open' : 'gb-navlinks'}>
+        {!isSignedIn && <Link className="gb-menu-sign-in" to="/sign-in" onClick={() => setOpen(false)}>Sign in</Link>}
         {links.map(([path, label]) => <NavLink key={path} to={path} end={path === '/'} onClick={() => setOpen(false)}>{label}</NavLink>)}
         {user?.role === 'admin' && <Link to="/admin/orders" onClick={() => setOpen(false)}>Admin requests</Link>}
         {isSignedIn && <Link to="/profile" onClick={() => setOpen(false)}>Account</Link>}
       </nav>
       <div className="gb-nav-actions">
-        {isSignedIn ? <UserButton /> : <Link className="gb-sign-in" to="/sign-in">Sign in</Link>}
+        {isSignedIn ? <UserButton appearance={{ elements: { userButtonTrigger: 'gb-account-trigger' } }} /> : <Link className="gb-sign-in" to="/sign-in">Sign in</Link>}
         <Link to="/cart" className="gb-cart-link" aria-label={`Request cart (${cartCount})`}><ShoppingBag size={17} aria-hidden="true" /><span>{cartCount}</span></Link>
         <button ref={toggle} type="button" className="gb-menu" aria-label={open ? 'Close menu' : 'Open menu'} aria-controls="site-navigation" aria-expanded={open} onClick={event => { focusOnOpen.current = event.detail === 0; setOpen(!open); }}>{open ? <X aria-hidden="true" /> : <Menu aria-hidden="true" />}</button>
       </div>

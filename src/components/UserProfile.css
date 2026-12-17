@@ -126,9 +126,9 @@
   .gb-store .gb-member { gap: .85rem; padding-top: .6rem; }
   .gb-store .gb-member-profile-signout { display: flex; align-items: center; gap: .5rem; margin-top: 1.5rem; width: fit-content; }
   .gb-member-nav { border: 0; border-bottom: 1px solid var(--gb-line); border-radius: 0; background: none; padding: 0 0 .35rem; }
-  .gb-member-nav nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .2rem; }
+  .gb-member-nav nav { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 3.75em), 1fr)); gap: .2rem; }
   .gb-member-nav nav :is(button, a) { justify-content: center; font-size: 0; gap: 0; padding: .5rem .2rem; }
-  .gb-member-nav nav :is(button, a)::after { font-size: .8rem; }
+  .gb-member-nav nav :is(button, a)::after { min-width: 0; font-size: .8rem; overflow-wrap: anywhere; }
   .gb-member-nav nav button:first-child::after { content: 'Requests'; }
   .gb-member-nav nav button:nth-child(2)::after { content: 'Profile'; }
   .gb-member-nav nav a::after { content: 'Support'; }

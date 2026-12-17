@@ -12,7 +12,7 @@ export function useAuth() {
 }
 export const useUser = () => ({ isLoaded: true, user: { firstName: 'Synthetic', lastName: '', fullName: 'Synthetic', primaryEmailAddress: { emailAddress: 'synthetic@example.invalid' }, createdAt: Date.now() } });
 export const useClerk = () => ({ openSignIn() {}, signOut({ redirectUrl = '/' } = {}) { sessionStorage.setItem('fixture-role', 'guest'); window.location.assign(redirectUrl); } });
-export function UserButton() { return <span aria-label="Test account" style={{ display: 'grid', placeItems: 'center', width: 32, height: 32, borderRadius: '50%', background: '#7d239f' }}>S</span>; }
+export function UserButton({ appearance }) { return <button type="button" className={appearance?.elements?.userButtonTrigger} aria-label="Test account"><span style={{ display: 'grid', placeItems: 'center', width: 32, height: 32, borderRadius: '50%', background: '#7d239f' }}>S</span></button>; }
 export function SignInButton({ children }) { return children; }
 export function SignIn({ forceRedirectUrl, fallbackRedirectUrl }) {
   return <button type="button" onClick={() => {

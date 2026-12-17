@@ -65,7 +65,7 @@
 .gb-gallery .gb-thumbs button { border-radius: .35rem; overflow: hidden; }
 .gb-gallery .gb-photo-caption { text-align: center; }
 
-.gb-product-form, .gb-store .gb-config-details .gb-product-form > fieldset { display: grid; gap: 1rem; }
+.gb-product-form, .gb-store .gb-config-details .gb-product-form > fieldset { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
 .gb-product-form .gb-option-list > label > span, .gb-poster-formats > label > span { border-radius: .45rem; }
 .gb-config-details .gb-poster-formats { margin: 0; }
 .gb-config-details .gb-poster-formats > label > span { align-content: start; }
@@ -85,14 +85,14 @@
   background: var(--gb-focus);
   box-shadow: inset 0 0 0 2px var(--gb-raised);
 }
-.gb-product-quantity { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .4rem .8rem; }
-.gb-product-quantity label { grid-column: 1 / -1; }
-.gb-product-quantity > p { font-size: .86rem; }
+.gb-product-quantity { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem; }
+.gb-product-quantity label { flex-basis: 100%; }
+.gb-product-quantity > p { flex: 1 1 12ch; font-size: .86rem; }
 .gb-product-stepper {
   display: grid;
-  grid-template-columns: 2.75rem 3.25rem 2.75rem;
+  grid-template-columns: minmax(44px, 2.75rem) minmax(0, 3.25rem) minmax(44px, 2.75rem);
+  max-inline-size: 100%;
   align-items: stretch;
-  justify-self: start;
   border: 1px solid var(--gb-control);
   border-radius: .45rem;
   background: var(--gb-surface);
