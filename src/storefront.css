@@ -257,6 +257,13 @@
   .gb-store select option { gap: .45rem; min-height: 44px; padding: .55rem .65rem; border-radius: .25rem; }
   .gb-store select option:checked { background: var(--gb-surface); color: var(--gb-focus); }
   .gb-store select option:is(:hover, :focus-visible) { background: var(--gb-ink); }
+  .gb-store .gb-shop-type-groups optgroup { color: var(--gb-muted); font-size: .8125em; }
+  .gb-store .gb-shop-type-groups optgroup option { color: var(--gb-paper); font-size: 1rem; }
+  .gb-store .gb-shop-type-groups optgroup option:checked { color: var(--gb-focus); }
+  @media (pointer: fine) {
+    .gb-store .gb-shop-type-groups::picker(select) { max-block-size: min(25rem, 52dvh); }
+    .gb-store .gb-shop-type-groups option { min-height: 36px; padding-block: .35rem; }
+  }
 }
 .gb-store label.gb-checkbox { display: flex; align-items: center; min-height: 44px; }
 .gb-store .gb-filter-options > label.gb-checkbox { display: flex; flex: 0 1 auto; gap: .5rem; padding-inline: .2rem; }

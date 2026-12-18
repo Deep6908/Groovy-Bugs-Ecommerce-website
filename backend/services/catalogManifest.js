@@ -1,6 +1,6 @@
 import { catalogAsset, catalogTypes, optionKeys, poloFabrics, priceTypes, requiresOptions } from './catalog.js';
 import { fail, fields, integer, text } from '../lib/validation.js';
-import { publicProductType } from '../../shared/catalogTypes.js';
+import { apparelTypes, publicProductType } from '../../shared/catalogTypes.js';
 
 const key = (value, label) => {
   const result = text(value, label, 100);
@@ -75,7 +75,8 @@ export function prepareManifest(value) {
         const combination = JSON.stringify(options);
         if (variantKeys.has(variantKey) || combos.has(combination) || !Object.values(options).some(Boolean)) fail('Duplicate or empty option combination');
         variantKeys.add(variantKey); combos.add(combination);
-        if (['oversized-tee', 'regular-tee', 'crop-top', 'polo-tee'].includes(entry.productType) && (!options.size || !options.color)) fail('Confirm a size and colour for this combination');
+        if (apparelTypes.includes(entry.productType) && (!options.size || !options.color)) fail('Confirm a size and colour for this combination');
+        if (apparelTypes.includes(entry.productType) && options.fit) fail('Set the fit through the apparel product type');
         if (entry.productType === 'tote' && (!options.quality || !options.color)) fail('Confirm a tote quality and colour for each combination');
         if (entry.productType === 'oversized-tee' && !['180', '220'].includes(options.gsm)) fail('Oversized tees must use an approved GSM');
         if (entry.productType === 'polo-tee' && (!poloFabrics.includes(options.fabric) || !/^\d{2,3}$/u.test(options.gsm))) fail('Confirm the polo fabric and GSM combination');

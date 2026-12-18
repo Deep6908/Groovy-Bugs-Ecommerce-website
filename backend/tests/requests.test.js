@@ -399,7 +399,7 @@ test('approved option combinations and price ranges are enforced and follow the 
   assert.equal((await call('/api/products?color=Black&gsm=180&tag=music')).body.products.length, 1);
   const first = await submit(order);
   assert.equal(first.status, 201);
-  assert.deepEqual(first.body.request.items[0].options, { size: 'L', color: 'White', gsm: '220' });
+  assert.deepEqual(first.body.request.items[0].options, { size: 'L', color: 'White', gsm: '220', fit: 'Oversized Fit' });
   assert.equal(first.body.request.pricing.indicativeSubtotal, 2000);
   assert.equal(first.body.request.pricing.indicativeSubtotalMax, 2100);
   assert.equal(first.body.request.pricing.shipping, 'to_be_confirmed');

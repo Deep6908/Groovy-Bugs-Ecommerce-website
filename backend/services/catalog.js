@@ -1,11 +1,11 @@
 import { fail, fields, integer, text } from '../lib/validation.js';
-import { toteTypes } from '../../shared/catalogTypes.js';
+import { apparelFit, apparelTypes, toteTypes } from '../../shared/catalogTypes.js';
 import { madeToOrderTypes } from '../../shared/requestPricing.js';
 export { catalogTypes } from '../../shared/catalogTypes.js';
 export const poloFabrics = ['Polyester', 'Loop Knit', 'Cotton Loop Knit', 'Cooltee', 'Bio-Washed Cotton', 'Cotton Lycra'];
 export const priceTypes = ['fixed', 'starting', 'range', 'quote'];
 export const optionKeys = ['size', 'fit', 'color', 'fabric', 'gsm', 'quality'];
-export const requiresOptions = productType => ['oversized-tee', 'regular-tee', 'crop-top', 'polo-tee', ...toteTypes].includes(productType);
+export const requiresOptions = productType => apparelTypes.includes(productType) || toteTypes.includes(productType);
 export const publicCatalog = { isActive: { $ne: false }, $or: [{ inStock: true }, { upcoming: true }, { designKind: 'showcase' },
   { inStock: false, designKind: { $ne: 'custom-base' } }, { productType: { $in: madeToOrderTypes }, customizable: { $ne: false } }] };
 export const customizableCatalog = { customizable: { $ne: false }, upcoming: { $ne: true }, productType: { $ne: 'badge' },
@@ -32,6 +32,8 @@ export function catalogSelection(product, item) {
   if (variants.length ? !variant : !!item.variantId) fail('Choose a supported option combination');
   if (Object.values(item.options).some(Boolean)) fail('Select a saved option combination for this product');
   const options = Object.fromEntries(optionKeys.flatMap(key => variant?.[key] ? [[key, variant[key]]] : []));
+  const fit = apparelFit(product.productType);
+  if (fit) options.fit = fit;
   const priceType = variant?.priceType || product.priceType;
   return { options, priceType, price: priceType === 'quote' ? null : variant?.price ?? product.price,
     priceMax: priceType === 'range' ? variant?.priceMax ?? product.priceMax : undefined,
