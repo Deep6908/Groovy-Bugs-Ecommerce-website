@@ -5,13 +5,14 @@ import { useAccount } from '../context/AccountContext';
 import { useCart } from '../context/CartContext';
 import { errorMessage, getGuestSession, productAPI, referenceAPI } from '../services/api';
 import { canCustomize, catalogPath, catalogTitle, choicePrice, itemPrice, optionLabel, resolveVariantChoices, rupees, totalsLabel } from '../services/catalogDisplay';
-import { catalogTypes, posterTypes } from '../../shared/catalogTypes';
+import { apparelFit, apparelTypes, catalogTypes, posterTypes } from '../../shared/catalogTypes';
 import { customRequestOnly, minimumRequestQuantity } from '../../shared/requestPricing';
 import { useCatalog, useCatalogRefresh } from './Storefront';
 import PolicyVideo from './PolicyVideo';
 import LoadingStatus, { VinylLoading } from './GrooveBug';
 import { FormSkeleton, ProductSkeleton } from './LoadingSkeletons';
 import CatalogPhoto from './CatalogPhoto';
+import ApparelSizeGuide from './ApparelSizeGuide';
 import './ProductDetails.css';
 
 const acceptableImages = ['image/jpeg', 'image/png', 'image/webp'];
@@ -44,7 +45,9 @@ function ProductGallery({ product }) {
     {image && status !== 'error' ? <CatalogPhoto key={image.src} src={image.src} sizes="(max-width: 760px) calc(100vw - 32px), (max-width: 1280px) 44vw, 560px" alt={image.alt} decoding="async" data-pending={pending || undefined}
       onLoad={() => setImageStatus(previous => ({ ...previous, [image.src]: 'ready' }))}
       onError={() => setImageStatus(previous => ({ ...previous, [image.src]: 'error' }))} /> : <p>Photo unavailable</p>}
-  </div>{showsBlackTote && <p className="gb-photo-caption gb-muted">Shown in black.</p>}{images.length > 1 && <div className="gb-thumbs" aria-label="Product gallery">{images.map((asset, i) => <button type="button" aria-label={'Show image ' + (i + 1)} aria-pressed={index === i} key={asset.src} onClick={() => setIndex(i)}><CatalogPhoto src={asset.src} sizes="64px" alt="" loading="lazy" /></button>)}</div>}</div>;
+  </div>{showsBlackTote && <p className="gb-photo-caption gb-muted">Shown in black.</p>}
+    {product.productType === 'regular-tee' && <p className="gb-photo-caption gb-muted">Artwork reference</p>}
+    {images.length > 1 && <div className="gb-thumbs" aria-label="Product gallery">{images.map((asset, i) => <button type="button" aria-label={'Show image ' + (i + 1)} aria-pressed={index === i} key={asset.src} onClick={() => setIndex(i)}><CatalogPhoto src={asset.src} sizes="64px" alt="" loading="lazy" /></button>)}</div>}</div>;
 }
 
 function References({ files, setFiles, saved, setSaved, busy }) {
@@ -86,7 +89,9 @@ export function ProductConfigurator({ product: initialProduct, startCustom = fal
   const product = posterFormats.find(format => format._id === posterId) || initialProduct;
   const choosePoster = posterFormats.length > 1;
   const [size, setSize] = useState(editItem?.options?.size || product.sizes?.[0]?.size || (product.category === 'Tees' ? 'S' : product.category === 'Posters' ? 'A5' : ''));
-  const [fit, setFit] = useState(editItem?.options?.fit || 'Regular Fit');
+  const fit = editItem?.options?.fit || 'Regular Fit';
+  const sizeLabelId = React.useId();
+  const sizeInputId = React.useId();
   const [selections, setSelections] = useState(() => editItem?.options || {});
   const [combination, setCombination] = useState(editItem?.variantId || '');
   const [quantity, setQuantity] = useState(editItem?.quantity || 1);
@@ -106,8 +111,15 @@ export function ProductConfigurator({ product: initialProduct, startCustom = fal
   useEffect(() => () => activeUpload.current?.abort(), []);
   useEffect(() => { if (focusInitialBrief.current) customHeading.current?.focus(); }, []);
   const variants = product.variants || [];
+  const garmentFit = apparelFit(product.productType);
+  const isApparel = apparelTypes.includes(product.productType);
+  const chartType = isApparel ? product.productType :
+    !product.productType && product.category === 'Tees' ? (fit === 'Oversized Fit' ? 'oversized-tee' : 'regular-tee') : null;
+  const awaitingApparel = isApparel && !variants.length;
   const availableWeights = new Set(variants.map(choice => String(choice.gsm)));
-  const { groups, fixed, chosen, matches, pending, variant } = resolveVariantChoices(variants, selections, combination);
+  const { groups, fixed, chosen, matches, pending, variant } = resolveVariantChoices(variants, selections, combination, garmentFit);
+  const showFixedSize = chartType && fixed.size;
+  const fixedLabel = optionLabel(showFixedSize ? { ...fixed, size: undefined } : fixed);
   const needChoice = variants.length > 0 && !variant;
   const legacySizes = product.sizes?.length ? product.sizes.map(option => option.size) : product.category === 'Tees' ? ['S', 'M', 'L', 'XL', 'XXL'] : product.category === 'Posters' ? ['A5', 'A4', 'A3'] : [];
   const customOnly = customRequestOnly(product) || product.designKind === 'custom-base';
@@ -116,7 +128,7 @@ export function ProductConfigurator({ product: initialProduct, startCustom = fal
   const minimum = minimumRequestQuantity(product, custom);
   useEffect(() => { setQuantity(current => current === '' ? current : Math.max(minimum, current)); }, [minimum]);
   const outOfStock = !product.inStock && !product.upcoming;
-  const orderingUnavailable = product.upcoming || (outOfStock || requestedCustom || customOnly) && !custom;
+  const orderingUnavailable = awaitingApparel || product.upcoming || (outOfStock || requestedCustom || customOnly) && !custom;
   const availablePoster = posterFormats.find(format => format.inStock && !format.upcoming && (!requestedCustom || canCustomize(format)));
   const restricted = product.productType === 'large-poster' || product.deliveryRule === 'kolkata';
   const legacyPrice = product.sizes?.find(choice => choice.size === size)?.price;
@@ -137,7 +149,7 @@ export function ProductConfigurator({ product: initialProduct, startCustom = fal
   }
 
   function changeGroup(key, value) {
-    const next = resolveVariantChoices(variants, { ...chosen, [key]: value }, '');
+    const next = resolveVariantChoices(variants, { ...chosen, [key]: value }, '', garmentFit);
     setSelections(next.chosen);
     setCombination('');
   }
@@ -177,7 +189,8 @@ export function ProductConfigurator({ product: initialProduct, startCustom = fal
       if (controller.signal.aborted) return;
       uploadPending = false;
       setUpload(null);
-      const selection = { ...product, ...price, minimumQuantity: minimum, variantId: variant?.key || '', options: product.productType ? variant || {} : { size, fit: product.category === 'Tees' ? fit : '' },
+      const options = product.productType ? { ...variant, ...(garmentFit ? { fit: garmentFit } : {}) } : { size, fit: product.category === 'Tees' ? fit : '' };
+      const selection = { ...product, ...price, minimumQuantity: minimum, variantId: variant?.key || '', options,
         customization: custom ? customization.trim() : '', printText: custom ? printText.trim() : '', preferredColor: custom ? preferredColor.trim() : '', references,
         deliveryRule: restricted ? 'kolkata' : product.deliveryRule, mode: custom ? 'custom' : 'original' };
       if (editItem) await cart.editSelection(editItem, selection, quantity);
@@ -201,7 +214,7 @@ export function ProductConfigurator({ product: initialProduct, startCustom = fal
     {title}
     <div className="gb-config-price">
       <div className="gb-product-price-line">
-        <p className="gb-price" aria-live="polite">{product.upcoming ? 'Estimated · ' : ''}{itemPrice(price)}</p>
+        <p className="gb-price" aria-live="polite">{product.upcoming && !isApparel ? 'Estimated · ' : ''}{itemPrice(price)}</p>
         {custom && customOnly && <span className="gb-product-mode-tag">Made to order</span>}
       </div>
       {posterTypes.includes(product.productType) && <p className="gb-muted">{posterDelivery(product)}</p>}
@@ -220,7 +233,9 @@ export function ProductConfigurator({ product: initialProduct, startCustom = fal
     </div></fieldset>}
     {product.productType === 'badge' && <aside className="gb-callout"><strong>Released designs only</strong><PolicyVideo topic="badges" /></aside>}
     {stockError && <p className="gb-error" role="alert">{stockError}</p>}
-    {outOfStock && !custom ? <section className="gb-stock-panel" aria-labelledby="stock-heading">
+    {orderingUnavailable && chartType && <ApparelSizeGuide type={chartType} />}
+    {awaitingApparel ? <p className="gb-callout">Not available yet. Ordering options are awaiting confirmation.</p> :
+      outOfStock && !custom ? <section className="gb-stock-panel" aria-labelledby="stock-heading">
       <header><PackageOpen size={20} aria-hidden="true" /><h2 id="stock-heading">Out of stock</h2></header>
       <p>{choosePoster ? 'We’re working to restock this size.' : 'We’re working to bring this item back.'} {availablePoster && `${posterSize(availablePoster)} is available now.`}</p>
       <div className="gb-stock-actions">
@@ -230,8 +245,14 @@ export function ProductConfigurator({ product: initialProduct, startCustom = fal
     </section> : orderingUnavailable ? <p className="gb-callout">{product.upcoming ? 'Coming soon. Requests are currently closed.' : 'This selection is unavailable for customization.'}</p> :
     <form onSubmit={add} className="gb-product-form">
       <fieldset disabled={busy}>
-        {!choosePoster && optionLabel(fixed) && <p className="gb-muted gb-fixed-options">{optionLabel(fixed)}</p>}
-        {groups.map(group => group.values.length <= 6 && group.key !== 'quality' ? <fieldset key={group.key} className="gb-option-group" disabled={group.waiting}><legend>{group.label}</legend><div className="gb-option-list">
+        {!choosePoster && fixedLabel && <p className="gb-muted gb-fixed-options">{fixedLabel}</p>}
+        {showFixedSize && <div><ApparelSizeGuide type={chartType} /><p className="gb-muted">{fixed.size}</p></div>}
+        {groups.map(group => group.key === 'size' && chartType ? <div key={group.key}>
+          <ApparelSizeGuide type={chartType} labelId={sizeLabelId} />
+          <div className="gb-option-list" role="group" aria-labelledby={sizeLabelId}>
+            {group.values.map(value => <label key={value}><input type="radio" name="option-size" disabled={group.waiting} checked={group.value === value} required value={value} onChange={() => changeGroup(group.key, value)} /><span>{value}</span></label>)}
+          </div>
+        </div> : group.values.length <= 6 && group.key !== 'quality' ? <fieldset key={group.key} className="gb-option-group" disabled={group.waiting}><legend>{group.label}</legend><div className="gb-option-list">
           {group.values.map(value => <label key={value}><input type="radio" name={`option-${group.key}`} checked={group.value === value} required value={value} onChange={() => changeGroup(group.key, value)} /><span>{value}{group.key === 'gsm' ? ' GSM' : ''}</span></label>)}
         </div></fieldset> : <label key={group.key}>{group.label}<select disabled={group.waiting} required value={group.value} onChange={event => changeGroup(group.key, event.target.value)}>
           <option value="">Choose {group.label.toLowerCase()}</option>{group.values.map(value => <option value={value} key={value}>{value}</option>)}
@@ -239,8 +260,10 @@ export function ProductConfigurator({ product: initialProduct, startCustom = fal
         {!pending && matches.length > 1 && <label>Available options<select required value={variant?.key || ''} onChange={event => setCombination(event.target.value)}>
           <option value="">Choose a combination</option>{matches.map(choice => <option key={choice.key} value={choice.key}>{optionLabel(choice)} — {itemPrice(choicePrice(product, choice, custom))}</option>)}
         </select></label>}
-        {!product.productType && legacySizes.length > 0 && <label>Size<select aria-label="Size" value={size} onChange={event => setSize(event.target.value)}>{legacySizes.map(value => <option key={value}>{value}</option>)}</select></label>}
-        {!product.productType && product.category === 'Tees' && <label>Fit<select aria-label="Fit" value={fit} onChange={event => setFit(event.target.value)}><option>Regular Fit</option><option>Oversized Fit</option></select></label>}
+        {!product.productType && legacySizes.length > 0 && <div>
+          {chartType ? <ApparelSizeGuide type={chartType} sizeInputId={sizeInputId} /> : <label htmlFor={sizeInputId}>Size</label>}
+          <select id={sizeInputId} value={size} onChange={event => setSize(event.target.value)}>{legacySizes.map(value => <option key={value}>{value}</option>)}</select>
+        </div>}
         <div className="gb-product-quantity">
           <label htmlFor="product-quantity">Quantity</label>
           <div className="gb-product-stepper">

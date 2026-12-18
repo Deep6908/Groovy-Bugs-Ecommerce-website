@@ -550,7 +550,7 @@ test('mobile keyboard navigation and original and custom journeys retain the cat
   await page.getByRole('button', { name: 'Add to cart' }).click();
   await page.getByRole('link', { name: 'View cart' }).click();
   await expect(page.getByText('1 reference image', { exact: true })).toBeVisible();
-  await expect(page.getByText('M · Black · 180 GSM', { exact: true })).toHaveCount(2);
+  await expect(page.getByText('Oversized Fit · M · Black · 180 GSM', { exact: true })).toHaveCount(2);
   const customLine = page.getByRole('article').filter({ hasText: 'Synthetic edit' });
   await customLine.getByRole('link', { name: 'Edit selection for Synthetic Riff Tee' }).click();
   await expect(page.getByLabel('Describe your idea or requested changes')).toHaveValue('Synthetic edit');
@@ -559,8 +559,8 @@ test('mobile keyboard navigation and original and custom journeys retain the cat
   await expect(page.getByRole('radio', { name: 'Black', exact: true })).toHaveCount(0);
   await expect(page.getByRole('radio', { name: 'White', exact: true })).toBeChecked();
   await page.getByRole('button', { name: 'Save changes', exact: true }).click();
-  await expect(page.getByText('L · White · 180 GSM', { exact: true })).toBeVisible();
-  await expect(page.getByText('M · Black · 180 GSM', { exact: true })).toHaveCount(1);
+  await expect(page.getByText('Oversized Fit · L · White · 180 GSM', { exact: true })).toBeVisible();
+  await expect(page.getByText('Oversized Fit · M · Black · 180 GSM', { exact: true })).toHaveCount(1);
   await page.getByRole('link', { name: 'Continue to request' }).click();
   await expect(page.getByLabel('Delivery city', { exact: true })).toBeHidden();
   await page.getByLabel('Your name', { exact: true }).fill('Synthetic artwork customer');
@@ -596,15 +596,15 @@ test('Apparel shows Product type with one or several published clothing types', 
   await expect(category.getByRole('option', { name: 'Crop Tops', exact: true })).toHaveCount(0);
   await expect(page.getByRole('link', { name: /Synthetic Riff/ })).toBeVisible();
   await expect(type.getByRole('option', { name: 'All product types', exact: true })).toHaveCount(1);
-  await expect(type.getByRole('option', { name: 'Oversized T-Shirts', exact: true })).toHaveCount(1);
+  await expect(type.getByRole('option', { name: 'Oversized T-shirts', exact: true })).toHaveCount(1);
   await type.selectOption('oversized-tee');
-  await expect(page.getByRole('heading', { name: 'Oversized T-Shirts', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Oversized T-shirts', exact: true })).toBeVisible();
   await type.selectOption('');
   await expect(page.getByRole('heading', { name: 'Apparel', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'More filters' }).click();
   await expect(page.getByLabel('Fabric weight (GSM)')).toBeVisible();
   await page.goto('/tees?type=oversized-tee');
-  await expect(page.getByRole('heading', { name: 'Oversized T-Shirts' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Oversized T-shirts' })).toBeVisible();
   await expect(type).toHaveValue('oversized-tee');
   await expect(page.getByRole('link', { name: /Synthetic Riff/ })).toBeVisible();
 
@@ -612,7 +612,7 @@ test('Apparel shows Product type with one or several published clothing types', 
   const newShowcase = await request.post('http://127.0.0.1:5299/__test/showcase?withCropTop=true');
   expect(newShowcase.ok()).toBeTruthy();
   await page.goto('/shop?category=Apparel');
-  await expect(type.getByRole('option', { name: 'Oversized T-Shirts', exact: true })).toHaveCount(1);
+  await expect(type.getByRole('option', { name: 'Oversized T-shirts', exact: true })).toHaveCount(1);
   await type.selectOption('crop-top');
   await expect(page.getByRole('heading', { name: 'Crop Tops' })).toBeVisible();
   await expect(page.getByRole('link', { name: /Synthetic Crop Top/ })).toBeVisible();
@@ -900,7 +900,7 @@ test('editing a signed-in selection merges matching selections in the saved cart
   await expect(page.getByRole('heading', { name: 'Your cart' })).toBeVisible();
   await page.reload();
   await expect(page.locator('.gb-cart-item')).toHaveCount(1);
-  await expect(page.getByText('M · White · 180 GSM', { exact: true })).toBeVisible();
+  await expect(page.getByText('Oversized Fit · M · White · 180 GSM', { exact: true })).toBeVisible();
   await expect(page.getByText(/Quantity: 2/)).toBeVisible();
 });
 

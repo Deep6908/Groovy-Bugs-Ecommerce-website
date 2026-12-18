@@ -69,7 +69,12 @@ host.post('/__test/showcase', async (req, res) => {
       { key: 'standard-natural', quality: 'Standard', color: 'Natural', priceType: 'range', price: 350, priceMax: 400 },
       { key: 'premium-black', quality: 'Premium', color: 'Black', priceType: 'range', price: 450, priceMax: 500 },
     ] },
-    ...(req.query.withCropTop === 'true' ? [{ ...common, name: 'Synthetic Crop Top', designName: 'Synthetic Crop Top', catalogKey: 'browser-crop', slug: 'browser-crop', productType: 'crop-top', price: 600, priceMax: 650, variants: [{ key: 'black-m', size: 'M', color: 'Black', priceType: 'range', price: 600, priceMax: 650 }] }] : []),
+    ...(req.query.withRegular === 'true' ? [{ ...common, name: 'Synthetic Riff Regular Fit T-shirt', catalogKey: 'browser-riff-regular',
+      slug: 'browser-riff-regular', productType: 'regular-tee', price: undefined, priceMax: undefined, priceType: undefined,
+      variants: ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'].map(size => ({ key: `black-${size.toLowerCase()}`, size, color: 'Black' })) }] : []),
+    ...(req.query.withCropTop === 'true' ? [{ ...common, name: 'Synthetic Crop Top', designName: 'Synthetic Crop Top', catalogKey: 'browser-crop',
+      slug: 'browser-crop', productType: 'crop-top', price: undefined, priceMax: undefined, priceType: undefined,
+      variants: [{ key: 'black-m', size: 'M', color: 'Black' }] }] : []),
     ...(req.query.withPouch === 'true' ? [{ ...common, name: 'Synthetic Pouch', designName: 'Synthetic Pouch', catalogKey: 'browser-pouch', slug: 'browser-pouch', productType: 'pouch', price: 170, priceMax: 200 }] : []),
   ] });
   await Product.insertMany(products); res.json({ saved: true });
@@ -79,6 +84,12 @@ host.post('/__test/poster-formats', async (req, res) => {
   const formats = products.filter(product => ['a4-poster', 'large-poster'].includes(product.productType));
   await Product.insertMany(prepareManifest({ products: formats }));
   res.json({ count: formats.length });
+});
+host.post('/__test/apparel', async (req, res) => {
+  const { products } = JSON.parse(await readFile(new URL('../../catalog/approved-products.json', import.meta.url), 'utf8'));
+  const apparel = products.filter(product => ['oversized-tee', 'regular-tee', 'crop-top'].includes(product.productType));
+  await Product.insertMany(prepareManifest({ products: apparel }));
+  res.json({ count: apparel.length });
 });
 host.use(app);
 const server = host.listen(5299, '127.0.0.1');

@@ -39,13 +39,14 @@ export function adminProductAvailability(product) {
 
 const variantFields = [['quality', 'Quality'], ['fit', 'Fit'], ['fabric', 'Fabric'], ['gsm', 'Fabric weight'], ['size', 'Size'], ['color', 'Colour']];
 const valuesFor = (variants, key) => [...new Set(variants.map(variant => String(variant[key] ?? '')))];
-export function resolveVariantChoices(variants, selections, combination) {
+export function resolveVariantChoices(variants, selections, combination, garmentFit) {
   let matches = variants;
   let pending = false;
   const groups = [];
   const fixed = {};
   const chosen = {};
   for (const [key, label] of variantFields) {
+    if (key === 'fit' && garmentFit) continue;
     const allValues = valuesFor(variants, key);
     if (!allValues.length || allValues.includes('')) continue;
     if (allValues.length === 1) {

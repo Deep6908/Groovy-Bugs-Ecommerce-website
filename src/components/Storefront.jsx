@@ -6,7 +6,7 @@ import { canCustomize, catalogPath, catalogTitle, choicePrice, itemPrice, rupees
 import PolicyVideo from './PolicyVideo';
 import { CatalogSkeleton } from './LoadingSkeletons';
 import CatalogPhoto from './CatalogPhoto';
-import { catalogTypes, posterTypes, publicProductType } from '../../shared/catalogTypes';
+import { apparelTypes, catalogTypes, posterTypes, publicProductType } from '../../shared/catalogTypes';
 import { customRequestOnly } from '../../shared/requestPricing';
 
 const collections = [
@@ -51,6 +51,7 @@ export function useCatalog(params, keepResults = false) {
 export function ProductCard({ product, priority = false, browse }) {
   const [broken, setBroken] = useState(false);
   const outOfStock = !product.inStock && !product.upcoming;
+  const highlightUpcoming = product.upcoming && !apparelTypes.includes(product.productType);
   const customOnly = customRequestOnly(product) && canCustomize(product);
   const price = itemPrice(choicePrice(product, undefined, customOnly));
   const rememberPosition = event => {
@@ -59,8 +60,8 @@ export function ProductCard({ product, priority = false, browse }) {
     browsePositions.set(browse.key, { resultId: product._id, offset: event.currentTarget.getBoundingClientRect().top });
   };
   return <article className="gb-product-card"><Link id={browse ? `design-${product._id}` : undefined} to={catalogPath(product)} onClick={rememberPosition} state={browse ? { returnTo: browse.path, browseKey: browse.key, resultId: product._id } : undefined}>
-    <div className="gb-product-image">{broken || !product.image ? <span>Photo unavailable</span> : <CatalogPhoto src={product.image} sizes="(max-width: 688px) calc(50vw - 22px), (max-width: 1080px) 31vw, 300px" alt={product.imageAlt || product.name} loading={priority ? 'eager' : 'lazy'} fetchPriority={priority ? 'high' : undefined} decoding="async" onError={() => setBroken(true)} />}{product.upcoming && <span className="gb-tag">Coming soon</span>}{customOnly ? <span className="gb-tag">Custom order only</span> : outOfStock && <span className="gb-tag gb-tag-sold-out">Out of stock</span>}</div>
-    <div className="gb-card-content"><span className="gb-kicker">{posterTypes.includes(product.productType) ? 'Poster' : typeNames[product.productType] || product.category}</span><h3>{catalogTitle(product)}</h3><p>{product.upcoming ? `Estimated · ${price}` : price}{product.productType === 'a4-poster' && ' for A4'}</p><ArrowUpRight aria-hidden="true" size={18} /></div>
+    <div className="gb-product-image">{broken || !product.image ? <span>Photo unavailable</span> : <CatalogPhoto src={product.image} sizes="(max-width: 688px) calc(50vw - 22px), (max-width: 1080px) 31vw, 300px" alt={product.imageAlt || product.name} loading={priority ? 'eager' : 'lazy'} fetchPriority={priority ? 'high' : undefined} decoding="async" onError={() => setBroken(true)} />}{highlightUpcoming && <span className="gb-tag">Coming soon</span>}{customOnly ? <span className="gb-tag">Custom order only</span> : outOfStock && <span className="gb-tag gb-tag-sold-out">Out of stock</span>}</div>
+    <div className="gb-card-content"><span className="gb-kicker">{posterTypes.includes(product.productType) ? 'Poster' : typeNames[product.productType] || product.category}</span><h3>{catalogTitle(product)}</h3><p>{highlightUpcoming ? `Estimated · ${price}` : price}{product.productType === 'a4-poster' && ' for A4'}</p><ArrowUpRight aria-hidden="true" size={18} /></div>
   </Link></article>;
 }
 function CatalogState({ state, empty, priority = false, browse }) {
@@ -247,14 +248,29 @@ export function Shop({ category }) {
   });
   const changePage = page => { moveToResults.current = true; change('page', page); };
   const page = state.data?.pagination.currentPage || requestedPage;
-  const options = { category: browseCategories, ...facets };
+  const options = { category: browseCategories, ...facets,
+    ...(params.category === 'Apparel' ? { type: apparelTypes } : {}) };
   const selectFilter = key => {
     if (key === 'type' && categoriesWithoutTypeFilter.includes(params.category)) return null;
+    const groupTypes = key === 'type' && !params.category;
     const values = [...new Set([...(options[key] || []), ...(params[key] ? [params[key]] : [])])]
-      .filter(value => key !== 'type' || (!posterTypes.includes(value) && matchesCategory(value, params.category)));
+      .filter(value => key !== 'type' || (!posterTypes.includes(value) && matchesCategory(value, params.category) &&
+        (!groupTypes || value === params.type || !categoriesWithoutTypeFilter.includes(catalogTypes[value]?.[0]))));
     if (!values.length || (key === 'category' && category)) return null;
     const all = key === 'type' ? 'All product types' : key === 'category' ? 'All categories' : 'All';
-    return <label key={key}>{filterNames[key]}<select aria-label={filterNames[key]} value={params[key] || ''} onChange={event => change(key, event.target.value)}><option value="">{all}</option>{values.map(value => <option value={value} key={value}>{key === 'type' ? typeNames[value] || value : key === 'tag' ? pretty(value) : value}</option>)}</select></label>;
+    const renderOption = value => <option value={value} key={value}>{key === 'type' ? typeNames[value] || value : key === 'tag' ? pretty(value) : value}</option>;
+    return <label key={key}>{filterNames[key]}
+      <select className={groupTypes ? 'gb-shop-type-groups' : undefined} aria-label={filterNames[key]} value={params[key] || ''} onChange={event => change(key, event.target.value)}>
+        <option value="">{all}</option>
+        {groupTypes ? browseCategories.map(group => {
+          const types = group === 'Apparel' ? apparelTypes.filter(value => values.includes(value)) :
+            values.filter(value => matchesCategory(value, group));
+          if (!types.length) return null;
+          if (categoriesWithoutTypeFilter.includes(group)) return types.map(renderOption);
+          return <optgroup key={group} label={group}>{types.map(renderOption)}</optgroup>;
+        }) : values.map(renderOption)}
+      </select>
+    </label>;
   };
   const primaryFilters = ['category', 'type'].map(selectFilter).filter(Boolean);
   const hasPrimaryFilters = primaryFilters.length > 0;
@@ -267,7 +283,7 @@ export function Shop({ category }) {
   const total = state.data?.pagination.totalProducts;
   const posterGallery = params.category === 'Posters';
   const shownPriceLimits = [...new Set([...priceLimits, ...(params.maxPrice ? [Number(params.maxPrice)] : [])])].sort((a, b) => a - b);
-  const empty = posterGallery && !search && !activeExtra ? <>No posters are available in this selection. <Link to="/contact" className="gb-text-link">Ask about posters</Link></> : <>
+  const empty = params.type === 'polo-tee' ? 'Not available yet' : posterGallery && !search && !activeExtra ? <>No posters are available in this selection. <Link to="/contact" className="gb-text-link">Ask about posters</Link></> : <>
     No designs match this selection.
     {activeFilters > 0 && <button type="button" className="gb-text-link" onClick={() => { moveToResults.current = true; clearFilters(); }}>Reset filters</button>}
     {search && <button type="button" className="gb-text-link" onClick={() => { moveToResults.current = true; change('search', ''); }}>Clear search</button>}
