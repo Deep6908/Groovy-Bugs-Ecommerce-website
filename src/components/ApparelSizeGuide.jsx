@@ -58,7 +58,7 @@ export default function ApparelSizeGuide({ type, labelId, sizeInputId }) {
         <button ref={close} type="button" aria-label="Close size guide" onClick={() => dialog.current.close()}><X size={22} aria-hidden="true" /></button>
       </header>
       <div className="gb-size-guide-body" role="region" aria-label="Size measurements" tabIndex={0}>
-        <p className="gb-muted">Measurement units are awaiting supplier confirmation.{chart.note && ` ${chart.note}`}</p>
+        <p className="gb-muted">All measurements are in inches.{chart.note && ` ${chart.note}`}</p>
         <p className="gb-size-guide-scroll-hint gb-muted">Scroll across to see more sizes.</p>
         <div className="gb-size-guide-table" role="region" aria-label="Measurements by size" tabIndex={0}>
           <table aria-label={`${chart.title} measurements`}>
