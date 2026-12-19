@@ -16,7 +16,7 @@ for (const src of sourcePaths) {
   const path = src.slice(prefix.length);
   const original = await readFile(resolve(publicRoot, `images/catalog/${path}`));
   const metadata = await sharp(original).metadata();
-  const originalWidth = metadata.autoOrient?.width || metadata.width;
+  const { width: originalWidth, height } = metadata.autoOrient ?? metadata;
   const sizes = [];
   for (const width of widths.filter(value => value < originalWidth)) {
     const buffer = await sharp(original).rotate().resize({ width }).webp({ quality: 78 }).toBuffer();
@@ -27,8 +27,8 @@ for (const src of sourcePaths) {
     await writeFile(target, buffer);
     sizes.push(width);
   }
-  if (sizes.length) output[src] = [originalWidth, ...sizes];
+  output[src] = { width: originalWidth, height, thumbnails: sizes };
 }
 
 await writeFile('src/services/catalogThumbnails.json', `${JSON.stringify(output, null, 2)}\n`);
-console.log(`Generated responsive image sets for ${Object.keys(output).length} catalog photos.`);
+console.log(`Recorded dimensions and available thumbnails for ${Object.keys(output).length} catalog photos.`);

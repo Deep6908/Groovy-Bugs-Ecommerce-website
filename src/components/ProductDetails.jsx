@@ -11,7 +11,7 @@ import { useCatalog, useCatalogRefresh } from './Storefront';
 import PolicyVideo from './PolicyVideo';
 import LoadingStatus, { VinylLoading } from './GrooveBug';
 import { FormSkeleton, ProductSkeleton } from './LoadingSkeletons';
-import CatalogPhoto from './CatalogPhoto';
+import CatalogPhoto, { catalogPhotoMetadata } from './CatalogPhoto';
 import ApparelSizeGuide from './ApparelSizeGuide';
 import './ProductDetails.css';
 
@@ -38,15 +38,23 @@ function ProductGallery({ product }) {
   const image = images[index];
   const status = image && imageStatus[image.src];
   const pending = image && !status;
-  const showsBlackTote = product.productType === 'tote' && /^black\b/iu.test(image?.alt || '') && status !== 'error';
+  const showsBlackTote = product.productType === 'tote' && /^black\b/iu.test(image?.alt || '');
+  const caption = showsBlackTote ? 'Shown in black.' : product.productType === 'regular-tee' ? 'Artwork reference' : '';
+  const dimensions = catalogPhotoMetadata(image?.src);
+  const photoDimensions = dimensions && {
+    '--gb-photo-width': `${dimensions.width}px`,
+    '--gb-photo-ratio': dimensions.width / dimensions.height,
+  };
   // The original Coffee photo has black bands above and below its print.
-  const trimmed = image?.src === coffeeArtwork && status !== 'error';
-  return <div className="gb-gallery"><div className={`gb-gallery-main${pending ? ' gb-skeleton-photo' : ''}${trimmed ? ' gb-gallery-trimmed' : ''}`}>
+  const trimmed = image?.src === coffeeArtwork;
+  return <div className="gb-gallery"><div
+    className={`gb-gallery-main${pending ? ' gb-skeleton-photo' : ''}${trimmed ? ' gb-gallery-trimmed' : image ? ' gb-gallery-framed' : ''}`}
+    style={photoDimensions} data-responsive-photo={Boolean(dimensions?.thumbnails.length) || undefined}
+    data-unknown-photo={Boolean(image && !dimensions) || undefined}>
     {image && status !== 'error' ? <CatalogPhoto key={image.src} src={image.src} sizes="(max-width: 760px) calc(100vw - 32px), (max-width: 1280px) 44vw, 560px" alt={image.alt} decoding="async" data-pending={pending || undefined}
       onLoad={() => setImageStatus(previous => ({ ...previous, [image.src]: 'ready' }))}
       onError={() => setImageStatus(previous => ({ ...previous, [image.src]: 'error' }))} /> : <p>Photo unavailable</p>}
-  </div>{showsBlackTote && <p className="gb-photo-caption gb-muted">Shown in black.</p>}
-    {product.productType === 'regular-tee' && <p className="gb-photo-caption gb-muted">Artwork reference</p>}
+  </div>{caption && <p className="gb-photo-caption gb-muted" style={status === 'error' ? { visibility: 'hidden' } : undefined}>{caption}</p>}
     {images.length > 1 && <div className="gb-thumbs" aria-label="Product gallery">{images.map((asset, i) => <button type="button" aria-label={'Show image ' + (i + 1)} aria-pressed={index === i} key={asset.src} onClick={() => setIndex(i)}><CatalogPhoto src={asset.src} sizes="64px" alt="" loading="lazy" /></button>)}</div>}</div>;
 }
 

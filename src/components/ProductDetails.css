@@ -26,6 +26,7 @@
 
 .gb-gallery {
   --gb-preview-height: min(34rem, calc(100svh - var(--gb-header-height) - 7rem));
+  --gb-responsive-photo-width: 560px;
   min-inline-size: 0;
 }
 .gb-gallery-main {
@@ -39,15 +40,35 @@
   border-radius: .6rem;
   background: var(--gb-surface);
 }
-.gb-gallery-main img {
-  display: block;
-  max-inline-size: 100%;
-  max-block-size: var(--gb-preview-height);
-}
-.gb-gallery-main:has(.gb-loading), .gb-gallery-main:has(> p) {
+.gb-gallery-main img { display: block; }
+.gb-gallery-main:has(.gb-loading), .gb-gallery-main:not(.gb-gallery-framed, .gb-gallery-trimmed):has(> p) {
   inline-size: 100%;
   min-block-size: min(15rem, 36svh);
 }
+.gb-gallery-framed {
+  position: relative;
+  --gb-gallery-ratio: var(--gb-photo-ratio, 1);
+  inline-size: min(100%, calc(var(--gb-preview-height) * var(--gb-gallery-ratio) + 2px),
+    calc(var(--gb-photo-width, 100%) + 2px));
+}
+.gb-gallery-framed[data-responsive-photo] {
+  /* Keep the intrinsic display width used by the gallery's sizes hint. */
+  max-inline-size: min(100%, calc(var(--gb-responsive-photo-width) + 2px));
+}
+.gb-gallery-framed::before {
+  content: '';
+  inline-size: 100%;
+  aspect-ratio: var(--gb-gallery-ratio);
+}
+.gb-gallery-framed > :is(img, p) {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+}
+.gb-gallery-framed img { object-fit: contain; }
+.gb-gallery-framed[data-unknown-photo] img { object-fit: scale-down; }
+.gb-gallery-framed > p { display: grid; place-items: center; padding: .5rem; text-align: center; }
 .gb-gallery-main img[data-pending] { opacity: 0; }
 .gb-gallery-main.gb-gallery-trimmed {
   position: relative;
@@ -233,10 +254,16 @@ html:has(.gb-size-guide[open]) { overflow: hidden; }
     inset-block-start: calc(var(--gb-header-height) + 1rem);
   }
 }
+@media (max-width: 1280px) {
+  .gb-gallery { --gb-responsive-photo-width: 44vw; }
+}
 @media (max-width: 760px) {
   .gb-product-page.gb-section { padding-block-start: .75rem; }
   .gb-product-layout { grid-template-columns: minmax(0, 1fr); gap: 1rem; margin-block-start: .65rem; }
-  .gb-gallery { --gb-preview-height: clamp(10rem, 46svh, 25rem); }
+  .gb-gallery {
+    --gb-preview-height: clamp(10rem, 46svh, 25rem);
+    --gb-responsive-photo-width: calc(100vw - 32px);
+  }
   .gb-config-details, .gb-product-form { gap: .8rem; }
   .gb-selection-actions--sticky {
     position: sticky;

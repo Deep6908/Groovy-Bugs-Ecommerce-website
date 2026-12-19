@@ -1,559 +1,870 @@
 {
-  "/images/catalog/accessories/ac-dc-metal-chain.png": [
-    662,
-    240,
-    480
-  ],
-  "/images/catalog/accessories/ac-dc-wooden-locket.png": [
-    510,
-    240,
-    480
-  ],
-  "/images/catalog/accessories/beatles-metal-chain.png": [
-    692,
-    240,
-    480
-  ],
-  "/images/catalog/accessories/beatles-wooden-locket.png": [
-    510,
-    240,
-    480
-  ],
-  "/images/catalog/accessories/green-day-wooden-locket.png": [
-    587,
-    240,
-    480
-  ],
-  "/images/catalog/accessories/guns-n-roses-metal-chain.png": [
-    667,
-    240,
-    480
-  ],
-  "/images/catalog/accessories/guns-n-roses-wooden-locket.png": [
-    500,
-    240,
-    480
-  ],
-  "/images/catalog/accessories/led-zeppelin-metal-chain.png": [
-    712,
-    240,
-    480
-  ],
-  "/images/catalog/accessories/led-zeppelin-wooden-locket.png": [
-    512,
-    240,
-    480
-  ],
-  "/images/catalog/accessories/nirvana-metal-chain.png": [
-    702,
-    240,
-    480
-  ],
-  "/images/catalog/accessories/nirvana-wooden-locket.png": [
-    515,
-    240,
-    480
-  ],
-  "/images/catalog/accessories/pink-floyd-metal-chain.png": [
-    717,
-    240,
-    480
-  ],
-  "/images/catalog/accessories/pink-floyd-wooden-locket.png": [
-    542,
-    240,
-    480
-  ],
-  "/images/catalog/accessories/radiohead-metal-chain.png": [
-    711,
-    240,
-    480
-  ],
-  "/images/catalog/accessories/radiohead-wooden-locket.png": [
-    497,
-    240,
-    480
-  ],
-  "/images/catalog/badges/batman-logo.jpg": [
-    1050,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/badges/diet-coke-bottle-cap.jpg": [
-    1050,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/badges/mohiner-ghoraguli.jpg": [
-    1050,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/badges/rolling-stones-tongue.jpg": [
-    1050,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/badges/spider-man-mask.jpg": [
-    1050,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/badges/starry-night.jpg": [
-    1050,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/mdf-keychains/ac-dc-high-voltage.jpg": [
-    629,
-    240,
-    480
-  ],
-  "/images/catalog/mdf-keychains/beatles-abbey-road-square.jpg": [
-    1050,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/mdf-keychains/beatles-still-love.jpg": [
-    1050,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/mdf-keychains/beatles-yellow-portrait.jpg": [
-    1050,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/mdf-keychains/billie-eilish-portrait.jpg": [
-    1050,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/mdf-keychains/black-cat.jpg": [
-    1050,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/mdf-keychains/diet-coke-bottle-cap.jpg": [
-    1050,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/mdf-keychains/green-day-american-idiot-upright.jpg": [
-    1050,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/mdf-keychains/harry-potter-portrait.jpg": [
-    1050,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/mdf-keychains/lana-del-rey-ultraviolence.jpg": [
-    1050,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/mdf-keychains/led-zeppelin-winged-figure.jpg": [
-    559,
-    240,
-    480
-  ],
-  "/images/catalog/mdf-keychains/linkin-park-spiral.jpg": [
-    1050,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/mdf-keychains/mohiner-ghoraguli.jpg": [
-    1050,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/mdf-keychains/nirvana-smiley.jpg": [
-    1050,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/mdf-keychains/one-piece-skull-detail.jpg": [
-    559,
-    240,
-    480
-  ],
-  "/images/catalog/mdf-keychains/one-piece-skull.jpg": [
-    1050,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/mdf-keychains/pink-floyd-lettering.jpg": [
-    1050,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/mdf-keychains/pink-floyd-the-wall.jpg": [
-    629,
-    240,
-    480
-  ],
-  "/images/catalog/mdf-keychains/platform-nine-and-three-quarters.jpg": [
-    1050,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/mdf-keychains/radiohead-red-bear.jpg": [
-    651,
-    240,
-    480
-  ],
-  "/images/catalog/mdf-keychains/rolling-stones-tongue.jpg": [
-    1050,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/mdf-keychains/skeleton-portrait.jpg": [
-    1050,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/mdf-keychains/snoopy-green.jpg": [
-    1050,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/mdf-keychains/spider-man-mask.jpg": [
-    1050,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/mdf-keychains/the-kiss.jpg": [
-    1050,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/mdf-keychains/the-scream.jpg": [
-    629,
-    240,
-    480
-  ],
-  "/images/catalog/posters/arctic-monkeys-505.jpg": [
-    670,
-    240,
-    480
-  ],
-  "/images/catalog/posters/beatles-starry-night.jpg": [
-    1280,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/posters/coffee-illustration.jpg": [
-    1244,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/posters/haal-e-dil.jpg": [
-    1244,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/posters/hit-me-hard-and-soft.jpg": [
-    729,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/posters/jupiter.jpg": [
-    1244,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/posters/killer-queen.jpg": [
-    652,
-    240,
-    480
-  ],
-  "/images/catalog/posters/lana-del-rey-red-collage.jpg": [
-    689,
-    240,
-    480
-  ],
-  "/images/catalog/posters/led-zeppelin-collage.jpg": [
-    693,
-    240,
-    480
-  ],
-  "/images/catalog/posters/queen-crest.jpg": [
-    1131,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/posters/radiohead-collage.jpg": [
-    789,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/pouches/500-days-of-summer.jpg": [
-    732,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/pouches/beatles-starry-crossing.jpg": [
-    760,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/pouches/billie-eilish-what-was-i-made-for.jpg": [
-    750,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/pouches/diet-coke-bottle-cap.jpg": [
-    732,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/pouches/fight-club.jpg": [
-    791,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/pouches/fleabag-floral.jpg": [
-    791,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/pouches/nirvana-winged-figure.jpg": [
-    787,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/pouches/pink-floyd-prism.jpg": [
-    787,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/pouches/pink-floyd-wave.jpg": [
-    797,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/pouches/radiohead-concert-ticket.jpg": [
-    722,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/totes/bengali-retro-tv.jpg": [
-    1206,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/totes/fleabag-collage.jpg": [
-    907,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/totes/god-of-curses.jpg": [
-    1206,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/totes/hit-me-hard-and-soft.jpg": [
-    1206,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/totes/in-this-economy.jpg": [
-    1206,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/totes/koi-pair.jpg": [
-    1206,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/totes/lana-del-rey-red-collage.jpg": [
-    1206,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/totes/liberate.jpg": [
-    1206,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/totes/linkin-park-in-the-end.jpg": [
-    1206,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/totes/pink-floyd-prism.jpg": [
-    1206,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/totes/the-weeknd-portrait.jpg": [
-    1206,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/totes/third-eye.jpg": [
-    1206,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/tshirts/attack-on-titan-levi-back.jpg": [
-    1206,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/tshirts/attack-on-titan-levi.jpg": [
-    1206,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/tshirts/baddie.jpg": [
-    1206,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/tshirts/bengali-bottle.jpg": [
-    1206,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/tshirts/bengali-broken-record.jpg": [
-    1206,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/tshirts/bengali-retro-tv.jpg": [
-    1206,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/tshirts/cristiano-ronaldo-collage.jpg": [
-    1206,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/tshirts/god-of-curses.jpg": [
-    1206,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/tshirts/hammer-of-the-gods.jpg": [
-    1206,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/tshirts/hit-me-hard-and-soft.jpg": [
-    1206,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/tshirts/koi-pair.jpg": [
-    1206,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/tshirts/lana-del-rey-red-collage.jpg": [
-    1206,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/tshirts/leo-messi-collage.jpg": [
-    1206,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/tshirts/linkin-park-in-the-end.jpg": [
-    1206,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/tshirts/pink-floyd-prism.jpg": [
-    1206,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/tshirts/spider-man-comic-panel.jpg": [
-    1206,
-    240,
-    480,
-    720
-  ],
-  "/images/catalog/tshirts/wash-your-hands.jpg": [
-    1206,
-    240,
-    480,
-    720
-  ]
+  "/images/catalog/accessories/ac-dc-metal-chain.png": {
+    "width": 662,
+    "height": 480,
+    "thumbnails": [
+      240,
+      480
+    ]
+  },
+  "/images/catalog/accessories/ac-dc-wooden-locket.png": {
+    "width": 510,
+    "height": 585,
+    "thumbnails": [
+      240,
+      480
+    ]
+  },
+  "/images/catalog/accessories/beatles-metal-chain.png": {
+    "width": 692,
+    "height": 566,
+    "thumbnails": [
+      240,
+      480
+    ]
+  },
+  "/images/catalog/accessories/beatles-wooden-locket.png": {
+    "width": 510,
+    "height": 562,
+    "thumbnails": [
+      240,
+      480
+    ]
+  },
+  "/images/catalog/accessories/green-day-wooden-locket.png": {
+    "width": 587,
+    "height": 772,
+    "thumbnails": [
+      240,
+      480
+    ]
+  },
+  "/images/catalog/accessories/guns-n-roses-metal-chain.png": {
+    "width": 667,
+    "height": 482,
+    "thumbnails": [
+      240,
+      480
+    ]
+  },
+  "/images/catalog/accessories/guns-n-roses-wooden-locket.png": {
+    "width": 500,
+    "height": 572,
+    "thumbnails": [
+      240,
+      480
+    ]
+  },
+  "/images/catalog/accessories/led-zeppelin-metal-chain.png": {
+    "width": 712,
+    "height": 537,
+    "thumbnails": [
+      240,
+      480
+    ]
+  },
+  "/images/catalog/accessories/led-zeppelin-wooden-locket.png": {
+    "width": 512,
+    "height": 562,
+    "thumbnails": [
+      240,
+      480
+    ]
+  },
+  "/images/catalog/accessories/nirvana-metal-chain.png": {
+    "width": 702,
+    "height": 507,
+    "thumbnails": [
+      240,
+      480
+    ]
+  },
+  "/images/catalog/accessories/nirvana-wooden-locket.png": {
+    "width": 515,
+    "height": 550,
+    "thumbnails": [
+      240,
+      480
+    ]
+  },
+  "/images/catalog/accessories/pink-floyd-metal-chain.png": {
+    "width": 717,
+    "height": 475,
+    "thumbnails": [
+      240,
+      480
+    ]
+  },
+  "/images/catalog/accessories/pink-floyd-wooden-locket.png": {
+    "width": 542,
+    "height": 697,
+    "thumbnails": [
+      240,
+      480
+    ]
+  },
+  "/images/catalog/accessories/radiohead-metal-chain.png": {
+    "width": 711,
+    "height": 530,
+    "thumbnails": [
+      240,
+      480
+    ]
+  },
+  "/images/catalog/accessories/radiohead-wooden-locket.png": {
+    "width": 497,
+    "height": 592,
+    "thumbnails": [
+      240,
+      480
+    ]
+  },
+  "/images/catalog/badges/batman-logo.jpg": {
+    "width": 1050,
+    "height": 1400,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/badges/diet-coke-bottle-cap.jpg": {
+    "width": 1050,
+    "height": 1400,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/badges/mohiner-ghoraguli.jpg": {
+    "width": 1050,
+    "height": 1400,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/badges/rolling-stones-tongue.jpg": {
+    "width": 1050,
+    "height": 1400,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/badges/spider-man-mask.jpg": {
+    "width": 1050,
+    "height": 1400,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/badges/starry-night.jpg": {
+    "width": 1050,
+    "height": 1400,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/crop-tops/breaking-bad-logo.webp": {
+    "width": 960,
+    "height": 1142,
+    "thumbnails": []
+  },
+  "/images/catalog/crop-tops/deadpool-did-i-offend-you.webp": {
+    "width": 960,
+    "height": 1146,
+    "thumbnails": []
+  },
+  "/images/catalog/crop-tops/heisenberg-lets-cook.webp": {
+    "width": 960,
+    "height": 1149,
+    "thumbnails": []
+  },
+  "/images/catalog/mdf-keychains/ac-dc-high-voltage.jpg": {
+    "width": 629,
+    "height": 839,
+    "thumbnails": [
+      240,
+      480
+    ]
+  },
+  "/images/catalog/mdf-keychains/beatles-abbey-road-round.jpg": {
+    "width": 170,
+    "height": 227,
+    "thumbnails": []
+  },
+  "/images/catalog/mdf-keychains/beatles-abbey-road-square.jpg": {
+    "width": 1050,
+    "height": 1400,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/mdf-keychains/beatles-still-love.jpg": {
+    "width": 1050,
+    "height": 1400,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/mdf-keychains/beatles-yellow-portrait.jpg": {
+    "width": 1050,
+    "height": 1400,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/mdf-keychains/billie-eilish-portrait.jpg": {
+    "width": 1050,
+    "height": 1400,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/mdf-keychains/black-cat.jpg": {
+    "width": 1050,
+    "height": 1400,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/mdf-keychains/diet-coke-bottle-cap.jpg": {
+    "width": 1050,
+    "height": 1400,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/mdf-keychains/green-day-american-idiot-upright.jpg": {
+    "width": 1050,
+    "height": 1400,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/mdf-keychains/harry-potter-portrait.jpg": {
+    "width": 1050,
+    "height": 1400,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/mdf-keychains/lana-del-rey-ultraviolence.jpg": {
+    "width": 1050,
+    "height": 1400,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/mdf-keychains/led-zeppelin-winged-figure.jpg": {
+    "width": 559,
+    "height": 745,
+    "thumbnails": [
+      240,
+      480
+    ]
+  },
+  "/images/catalog/mdf-keychains/linkin-park-spiral.jpg": {
+    "width": 1050,
+    "height": 1400,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/mdf-keychains/mohiner-ghoraguli.jpg": {
+    "width": 1050,
+    "height": 1400,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/mdf-keychains/nirvana-smiley.jpg": {
+    "width": 1050,
+    "height": 1400,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/mdf-keychains/one-piece-skull-detail.jpg": {
+    "width": 559,
+    "height": 745,
+    "thumbnails": [
+      240,
+      480
+    ]
+  },
+  "/images/catalog/mdf-keychains/one-piece-skull.jpg": {
+    "width": 1050,
+    "height": 1400,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/mdf-keychains/pink-floyd-lettering.jpg": {
+    "width": 1050,
+    "height": 1400,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/mdf-keychains/pink-floyd-the-wall.jpg": {
+    "width": 629,
+    "height": 839,
+    "thumbnails": [
+      240,
+      480
+    ]
+  },
+  "/images/catalog/mdf-keychains/platform-nine-and-three-quarters.jpg": {
+    "width": 1050,
+    "height": 1400,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/mdf-keychains/radiohead-red-bear.jpg": {
+    "width": 651,
+    "height": 869,
+    "thumbnails": [
+      240,
+      480
+    ]
+  },
+  "/images/catalog/mdf-keychains/rolling-stones-tongue.jpg": {
+    "width": 1050,
+    "height": 1400,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/mdf-keychains/skeleton-portrait.jpg": {
+    "width": 1050,
+    "height": 1400,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/mdf-keychains/snoopy-green.jpg": {
+    "width": 1050,
+    "height": 1400,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/mdf-keychains/spider-man-mask.jpg": {
+    "width": 1050,
+    "height": 1400,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/mdf-keychains/the-kiss.jpg": {
+    "width": 1050,
+    "height": 1400,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/mdf-keychains/the-scream.jpg": {
+    "width": 629,
+    "height": 839,
+    "thumbnails": [
+      240,
+      480
+    ]
+  },
+  "/images/catalog/posters/arctic-monkeys-505.jpg": {
+    "width": 670,
+    "height": 948,
+    "thumbnails": [
+      240,
+      480
+    ]
+  },
+  "/images/catalog/posters/beatles-starry-night.jpg": {
+    "width": 1280,
+    "height": 1600,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/posters/coffee-illustration.jpg": {
+    "width": 1244,
+    "height": 1600,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/posters/haal-e-dil.jpg": {
+    "width": 1244,
+    "height": 1600,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/posters/hit-me-hard-and-soft.jpg": {
+    "width": 729,
+    "height": 838,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/posters/jupiter.jpg": {
+    "width": 1244,
+    "height": 1600,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/posters/killer-queen.jpg": {
+    "width": 652,
+    "height": 922,
+    "thumbnails": [
+      240,
+      480
+    ]
+  },
+  "/images/catalog/posters/lana-del-rey-red-collage.jpg": {
+    "width": 689,
+    "height": 792,
+    "thumbnails": [
+      240,
+      480
+    ]
+  },
+  "/images/catalog/posters/led-zeppelin-collage.jpg": {
+    "width": 693,
+    "height": 866,
+    "thumbnails": [
+      240,
+      480
+    ]
+  },
+  "/images/catalog/posters/queen-crest.jpg": {
+    "width": 1131,
+    "height": 1600,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/posters/radiohead-collage.jpg": {
+    "width": 789,
+    "height": 906,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/pouches/500-days-of-summer.jpg": {
+    "width": 732,
+    "height": 612,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/pouches/beatles-starry-crossing.jpg": {
+    "width": 760,
+    "height": 631,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/pouches/billie-eilish-what-was-i-made-for.jpg": {
+    "width": 750,
+    "height": 627,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/pouches/diet-coke-bottle-cap.jpg": {
+    "width": 732,
+    "height": 637,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/pouches/fight-club.jpg": {
+    "width": 791,
+    "height": 660,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/pouches/fleabag-floral.jpg": {
+    "width": 791,
+    "height": 702,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/pouches/nirvana-winged-figure.jpg": {
+    "width": 787,
+    "height": 652,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/pouches/pink-floyd-prism.jpg": {
+    "width": 787,
+    "height": 632,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/pouches/pink-floyd-wave.jpg": {
+    "width": 797,
+    "height": 647,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/pouches/radiohead-concert-ticket.jpg": {
+    "width": 722,
+    "height": 585,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/totes/bengali-retro-tv.jpg": {
+    "width": 1206,
+    "height": 1537,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/totes/fleabag-collage.jpg": {
+    "width": 907,
+    "height": 1306,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/totes/god-of-curses.jpg": {
+    "width": 1206,
+    "height": 1547,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/totes/hit-me-hard-and-soft.jpg": {
+    "width": 1206,
+    "height": 1547,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/totes/in-this-economy.jpg": {
+    "width": 1206,
+    "height": 1589,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/totes/koi-pair.jpg": {
+    "width": 1206,
+    "height": 1541,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/totes/lana-del-rey-red-collage.jpg": {
+    "width": 1206,
+    "height": 1544,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/totes/liberate.jpg": {
+    "width": 1206,
+    "height": 1573,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/totes/linkin-park-in-the-end.jpg": {
+    "width": 1206,
+    "height": 1547,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/totes/pink-floyd-prism.jpg": {
+    "width": 1206,
+    "height": 1551,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/totes/the-weeknd-portrait.jpg": {
+    "width": 1206,
+    "height": 1545,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/totes/third-eye.jpg": {
+    "width": 1206,
+    "height": 1573,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/tshirts/attack-on-titan-levi-back.jpg": {
+    "width": 1206,
+    "height": 1199,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/tshirts/attack-on-titan-levi.jpg": {
+    "width": 1206,
+    "height": 1193,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/tshirts/baddie.jpg": {
+    "width": 1206,
+    "height": 1194,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/tshirts/bengali-bottle.jpg": {
+    "width": 1206,
+    "height": 1179,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/tshirts/bengali-broken-record.jpg": {
+    "width": 1206,
+    "height": 1185,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/tshirts/bengali-retro-tv.jpg": {
+    "width": 1206,
+    "height": 1543,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/tshirts/cristiano-ronaldo-collage.jpg": {
+    "width": 1206,
+    "height": 1551,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/tshirts/god-of-curses.jpg": {
+    "width": 1206,
+    "height": 1540,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/tshirts/hammer-of-the-gods.jpg": {
+    "width": 1206,
+    "height": 1406,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/tshirts/hit-me-hard-and-soft.jpg": {
+    "width": 1206,
+    "height": 1541,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/tshirts/koi-pair.jpg": {
+    "width": 1206,
+    "height": 1543,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/tshirts/lana-del-rey-red-collage.jpg": {
+    "width": 1206,
+    "height": 1548,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/tshirts/leo-messi-collage.jpg": {
+    "width": 1206,
+    "height": 1547,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/tshirts/linkin-park-in-the-end.jpg": {
+    "width": 1206,
+    "height": 1545,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/tshirts/pink-floyd-prism.jpg": {
+    "width": 1206,
+    "height": 1541,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/tshirts/spider-man-comic-panel.jpg": {
+    "width": 1206,
+    "height": 1179,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  },
+  "/images/catalog/tshirts/wash-your-hands.jpg": {
+    "width": 1206,
+    "height": 1203,
+    "thumbnails": [
+      240,
+      480,
+      720
+    ]
+  }
 }
