@@ -66,6 +66,7 @@ test('Apparel lists orderable paired designs and crop tops with zero polos', asy
   await oversized.click();
   await guide(page).click();
   await expect(page.getByRole('dialog', { name: 'Oversized T-shirts' })).toBeVisible();
+  await expect(page.getByRole('dialog')).toContainText('All measurements are in inches.');
   await expect(page.getByRole('dialog').getByText('29.5', { exact: true }).filter({ visible: true })).toBeVisible();
 
   await page.goto('/shop?category=Apparel&type=regular-tee');
@@ -83,6 +84,7 @@ test('Apparel lists orderable paired designs and crop tops with zero polos', asy
   await expect(page.getByRole('dialog', { name: 'Regular Fit T-shirts / Polos' })).toBeVisible();
   await expect(page.getByRole('dialog').getByText('15.5', { exact: true }).filter({ visible: true })).toBeVisible();
   const regularGuide = page.getByRole('dialog', { name: 'Regular Fit T-shirts / Polos' });
+  await expect(regularGuide).toContainText('All measurements are in inches.');
   await expect(regularGuide.getByRole('rowheader')).toHaveText(['Chest', 'Length', 'Sleeve length', 'Shoulder']);
   await expect(regularGuide.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'Chest', exact: true }) })
     .getByRole('cell')).toHaveText(['34', '36', '38', '40', '42', '44', '46']);
@@ -100,6 +102,7 @@ test('Apparel lists orderable paired designs and crop tops with zero polos', asy
   await guide(page).click();
   const crop = page.getByRole('dialog', { name: 'Crop Tops' });
   await expect(crop).toBeVisible();
+  await expect(crop).toContainText('All measurements are in inches.');
   await expect(crop.getByText('21', { exact: true }).filter({ visible: true })).toBeVisible();
 
   await page.goto('/shop?category=Apparel&type=polo-tee&page=2');
